@@ -2,7 +2,13 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 // From source, not "@healtheat/shared": the preview's Playwright job runs only `npm ci`, so the
 // package's dist/ is not built there. Playwright compiles the TypeScript itself.
-import { FoodDetails, FoodSearchResponse, LogEntryCreated } from "../packages/shared/src/index";
+import {
+  FoodDetailsResponse,
+  FoodSearchResponse,
+  LogEntryCreated,
+  UserAllergensResponse,
+} from "../packages/shared/src/index";
+import type { LocalStats } from "../packages/shared/src/index";
 import { randomUUID } from "node:crypto";
 
 // Lane B (T24): /search?q=&dataType=&page= and /food/[fdcId] in a real browser. The first spec goes
@@ -99,8 +105,15 @@ function searchPage(q: string, page: number, opts: { dataType?: string; cached?:
   });
 }
 
-function details(opts: { cached?: boolean } = {}) {
-  return FoodDetails.parse({
+const NO_STATS: LocalStats = {
+  logCount7d: 0,
+  memberCount7d: 0,
+  publicLoggers: null,
+  myGrams7d: null,
+};
+
+function details(opts: { cached?: boolean; localStats?: LocalStats } = {}) {
+  return FoodDetailsResponse.parse({
     ...food(2001, "Mock cheddar"),
     servingSizes: [{ label: "1 slice (28 g)", grams: 28 }],
     allergens: [
@@ -121,7 +134,13 @@ function details(opts: { cached?: boolean } = {}) {
     ],
     cached: opts.cached ?? false,
     fetchedAt: FETCHED_AT,
+    localStats: opts.localStats ?? NO_STATS,
   });
+}
+
+/** The h2 headings of Details, in page order. */
+function sectionOrder(page: Page) {
+  return page.locator("article h2").allTextContents();
 }
 
 /** Answers GET /api/foods/search from searchPage() and records each request's query string. */
@@ -259,6 +278,19 @@ test("details: allergens, portions and a hard alert when logging", async ({ page
   await expect(chips).toContainText("Lactose");
   await expect(chips).toContainText("food-category estimate");
   await expect(page.getByTestId("ingredients")).toHaveText("MILK, SALT, CULTURES, ENZYMES");
+  // A visitor reads what the food is before the form; only a member gets the form first.
+  expect(await sectionOrder(page)).toEqual([
+    "Allergens detected",
+    "Log this food",
+    "Nutrients",
+    "Ingredients",
+    "On healthEat",
+  ]);
+  await expect(page.getByTestId("avoid-warning")).toHaveCount(0);
+  await expect(page.getByTestId("local-week")).toHaveText(
+    "Nobody has logged this food in the last 7 days.",
+  );
+  await expect(page.getByTestId("local-mine")).toHaveCount(0);
 
   // The label serving is the starting portion: 28 g of 404 kcal/100 g is 113 kcal.
   const table = page.getByTestId("nutrients");
@@ -280,6 +312,105 @@ test("details: allergens, portions and a hard alert when logging", async ({ page
     page.getByTestId("log-done").getByRole("link", { name: "See the day log" }),
   ).toHaveAttribute("href", "/log/2026-11-17");
   expect(posted).toEqual({ fdcId: 2001, grams: 56, meal: "lunch", requestId: expect.any(String) });
+});
+
+// v2 UI design (T36): a member gets the log form first, warned before "Log" about an allergen they
+// avoid; after logging, the API's own alert takes that place and the week's numbers are read again.
+test("details for a member: the form first, the avoided allergen above Log, and this week's numbers", async ({
+  page,
+}) => {
+  const reg = await page.request.post("/api/auth/register", { data: makeAccount("mem") });
+  expect(reg.status(), await reg.text()).toBe(201);
+  await page.route("**/api/users/me/allergens", (route) =>
+    route.fulfill({
+      json: UserAllergensResponse.parse({
+        allergens: [
+          { key: "milk", displayName: "Milk", mode: "avoid", weeklyThreshold: null },
+          { key: "lactose", displayName: "Lactose", mode: "track", weeklyThreshold: 3 },
+        ],
+      }),
+    }),
+  );
+  // After the first log the API counts it (dev mode may read the food twice on load, so a read
+  // counter would not do).
+  let logged = false;
+  await page.route("**/api/foods/2001", (route) => {
+    return route.fulfill({
+      json: details({
+        localStats: {
+          logCount7d: logged ? 4 : 3,
+          memberCount7d: 2,
+          publicLoggers: ["dana_rd"],
+          myGrams7d: logged ? 84 : 28,
+        },
+      }),
+    });
+  });
+  let alerts: unknown[] = [];
+  await page.route("**/api/users/me/logs", (route) => {
+    logged = true;
+    return route.fulfill({
+      status: 201,
+      json: LogEntryCreated.parse({
+        entry: {
+          id: "6560f0f0f0f0f0f0f0f0f0f1",
+          date: "2026-11-17",
+          meal: "lunch",
+          fdcId: 2001,
+          description: "Mock cheddar",
+          grams: 28,
+          source: "search",
+          confidence: 1,
+          createdAt: FETCHED_AT,
+        },
+        alerts,
+      }),
+    });
+  });
+
+  await page.goto("/food/2001");
+  await expect(page.getByTestId("food-title")).toHaveText("Mock cheddar", { timeout: 30_000 });
+  // Only the avoided allergen is named; Lactose is tracked, not avoided.
+  const warning = page.getByTestId("avoid-warning");
+  await expect(warning).toHaveText("Contains Milk, which you avoid.");
+  expect(await sectionOrder(page)).toEqual([
+    "Log this food",
+    "Nutrients",
+    "Allergens detected",
+    "Ingredients",
+    "On healthEat",
+  ]);
+  // The warning sits inside the form's section, above the Log button.
+  const logSection = page.locator("section", { has: page.locator("#portion-heading") });
+  await expect(logSection.getByTestId("avoid-warning")).toBeVisible();
+  const warnBox = await warning.boundingBox();
+  const logBox = await page.getByRole("button", { name: "Log 28 g" }).boundingBox();
+  expect(warnBox && logBox && warnBox.y < logBox.y).toBe(true);
+
+  await expect(page.getByTestId("local-week")).toHaveText(
+    "Logged 3 times in the last 7 days by 2 members.",
+  );
+  await expect(page.getByTestId("local-loggers")).toHaveText(
+    "Members who share their logs: dana_rd.",
+  );
+  await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 28 g in all.");
+
+  // The log call's alert replaces the warning, in the same place, and is announced.
+  alerts = [details().allergens[0]];
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-done")).toContainText("Logged 28 g");
+  await expect(logSection.getByRole("alert")).toHaveText("Contains Milk, which you avoid.");
+  await expect(page.getByTestId("avoid-warning")).toHaveCount(0);
+  await expect(page.getByTestId("local-week")).toHaveText(
+    "Logged 4 times in the last 7 days by 2 members.",
+  );
+  await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 84 g in all.");
+
+  // When the API matched nothing (the dictionary changed since), the warning goes too.
+  alerts = [];
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-alert")).toHaveCount(0);
+  await expect(page.getByTestId("avoid-warning")).toHaveCount(0);
 });
 
 // #51: the API writes one entry per requestId, so a tap repeated after a lost answer must reuse it,

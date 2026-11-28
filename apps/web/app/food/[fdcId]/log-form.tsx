@@ -14,7 +14,7 @@ import styles from "../../foods.module.css";
 const MIN_GRAMS = 0.1;
 
 type Outcome =
-  | { kind: "logged"; entry: LogEntryView; alerts: AllergenAlert[] }
+  | { kind: "logged"; entry: LogEntryView }
   | { kind: "signedOut" }
   | { kind: "error"; message: string };
 
@@ -23,9 +23,20 @@ type Outcome =
  * form; identity is asked for only on submit (design doc: "Identity is requested only at the moment
  * it is needed"), so a signed-out visitor gets a log-in prompt instead of a hidden button. Logs to
  * today in the member's time zone (the API's default), or to `date` when the visit started from that
- * day's log (backfill; a date after today is refused by the API with date_in_future).
+ * day's log (backfill; a date after today is refused by the API with date_in_future). The alerts a log
+ * returns go to `onLogged`: Details shows them at the top of its "Log this food" section.
  */
-export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; date?: string }) {
+export function LogForm({
+  fdcId,
+  grams,
+  date,
+  onLogged,
+}: {
+  fdcId: number;
+  grams: number;
+  date?: string;
+  onLogged: (alerts: AllergenAlert[]) => void;
+}) {
   const [meal, setMeal] = useState<Meal>(() => mealForHour(new Date().getHours()));
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -73,7 +84,8 @@ export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; 
     setPending(false);
     if (result.ok || result.failure.error === "request_id_conflict") requestId.current = undefined;
     if (result.ok) {
-      setOutcome({ kind: "logged", entry: result.data.entry, alerts: result.data.alerts });
+      setOutcome({ kind: "logged", entry: result.data.entry });
+      onLogged(result.data.alerts);
     } else if (result.failure.status === 401) {
       setOutcome({ kind: "signedOut" });
     } else {
@@ -127,19 +139,11 @@ function OutcomeView({ outcome }: { outcome: Outcome }) {
       </p>
     );
   }
-  const { entry, alerts } = outcome;
+  const { entry } = outcome;
   return (
-    <>
-      {alerts.length > 0 ? (
-        // Hard alert (design doc: an avoid-mode allergen the moment it is logged).
-        <div className={styles.alert} role="alert" data-testid="log-alert">
-          <strong>Contains {alerts.map((a) => a.displayName).join(", ")}</strong>, which you avoid.
-        </div>
-      ) : null}
-      <p data-testid="log-done">
-        Logged {formatAmount(entry.grams)} g to {MEAL_LABELS[entry.meal].toLowerCase()} on{" "}
-        {entry.date}. <Link href={`/log/${entry.date}`}>See the day log</Link>
-      </p>
-    </>
+    <p data-testid="log-done">
+      Logged {formatAmount(entry.grams)} g to {MEAL_LABELS[entry.meal].toLowerCase()} on{" "}
+      {entry.date}. <Link href={`/log/${entry.date}`}>See the day log</Link>
+    </p>
   );
 }

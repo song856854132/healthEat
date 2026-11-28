@@ -3,16 +3,28 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FOOD_CATEGORY_ESTIMATE_LABEL } from "@healtheat/shared";
-import type { FoodAllergenMatch, FoodDetails, ServingSize } from "@healtheat/shared";
+import type {
+  AllergenAlert,
+  FoodAllergenMatch,
+  FoodDetails,
+  FoodDetailsResponse,
+  LocalStats,
+  MeResponse,
+  ServingSize,
+} from "@healtheat/shared";
+import { useAuth } from "../../auth-context";
 import { CachedNote } from "../../cached-note";
 import { getFood } from "../../lib/foods";
 import type { Failure } from "../../lib/foods";
 import { formatAmount, headlineFirst, scaled } from "../../lib/nutrients";
+import { getMyAllergens } from "../../lib/settings";
 import styles from "../../foods.module.css";
 import { LogForm } from "./log-form";
 
 type State =
-  { kind: "loading" } | { kind: "error"; failure: Failure } | { kind: "done"; food: FoodDetails };
+  | { kind: "loading" }
+  | { kind: "error"; failure: Failure }
+  | { kind: "done"; food: FoodDetailsResponse };
 
 const PER_100G: ServingSize = { label: "100 g", grams: 100 };
 
@@ -65,10 +77,77 @@ export function FoodView({ fdcId, date }: { fdcId: number; date?: string }) {
       </div>
     );
   }
-  return <FoodDetailsView food={state.food} date={date} />;
+  return (
+    <FoodDetailsView
+      food={state.food}
+      date={date}
+      onLogged={() => {
+        // The week's counts and the member's own grams changed: read them again, quietly. A failure
+        // keeps the numbers from when the page opened.
+        getFood(fdcId).then(
+          (r) => {
+            if (!r.ok) return;
+            setState((s) =>
+              s.kind === "done" && s.food.fdcId === r.data.fdcId
+                ? { kind: "done", food: { ...s.food, localStats: r.data.localStats } }
+                : s,
+            );
+          },
+          () => undefined,
+        );
+      }}
+    />
+  );
 }
 
-function FoodDetailsView({ food, date }: { food: FoodDetails; date?: string }) {
+/** Member Home's rule (home-view.tsx): an account acting as Curator or Admin is not a member here. */
+function actsAsMember(me: MeResponse): boolean {
+  const { activeRole, roles } = me.user;
+  if (activeRole !== "member" && roles.includes(activeRole)) return false;
+  return roles.includes("member");
+}
+
+/**
+ * The keys of the allergens this member avoids, or null while unknown (not a member, still loading,
+ * or the read failed: then only the alert the log call returns warns them).
+ */
+function useAvoidedKeys(username: string | null): ReadonlySet<string> | null {
+  const [loaded, setLoaded] = useState<{ username: string; keys: ReadonlySet<string> } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!username) return;
+    const controller = new AbortController();
+    getMyAllergens(controller.signal).then(
+      (r) => {
+        if (!r.ok) return;
+        const keys = new Set(r.data.allergens.filter((a) => a.mode === "avoid").map((a) => a.key));
+        setLoaded({ username, keys });
+      },
+      () => undefined, // aborted: the account or the page changed
+    );
+    return () => controller.abort();
+  }, [username]);
+  return loaded && loaded.username === username ? loaded.keys : null;
+}
+
+function FoodDetailsView({
+  food,
+  date,
+  onLogged,
+}: {
+  food: FoodDetailsResponse;
+  date?: string;
+  onLogged: () => void;
+}) {
+  const { me } = useAuth();
+  const member = me ? actsAsMember(me) : false;
+  const avoidedKeys = useAvoidedKeys(member && me ? me.user.username : null);
+  const avoided = avoidedKeys ? food.allergens.filter((a) => avoidedKeys.has(a.key)) : [];
+  // What the last log call said (null until one succeeds): it replaces the warning read from the
+  // member's settings, since the API matched at the moment of logging. `n` remounts the alert so a
+  // repeat log announces it again.
+  const [logged, setLogged] = useState<{ alerts: AllergenAlert[]; n: number } | null>(null);
   const portions = [PER_100G, ...food.servingSizes.filter((s) => s.label !== PER_100G.label)];
   // The label serving of a branded food is the usual portion; otherwise start from 100 g.
   const [portion, setPortion] = useState<ServingSize>(food.servingSizes[0] ?? PER_100G);
@@ -83,6 +162,88 @@ function FoodDetailsView({ food, date }: { food: FoodDetails; date?: string }) {
         ? customGrams
         : 0;
 
+  const warning = logged ? logged.alerts : avoided;
+  const logSection = (
+    <section aria-labelledby="portion-heading">
+      <h2 id="portion-heading">Log this food</h2>
+      {warning.length > 0 ? (
+        // v2 UI design, artboard "4. Food details": the avoided-allergen line sits at the top of the
+        // form, before "Log". After a log it is the hard alert (design doc: an avoid-mode allergen
+        // the moment it is logged), announced.
+        <div
+          key={logged ? `alert-${logged.n}` : "warning"}
+          className={styles.alert}
+          role={logged ? "alert" : undefined}
+          data-testid={logged ? "log-alert" : "avoid-warning"}
+        >
+          <strong>Contains {warning.map((a) => a.displayName).join(", ")}</strong>, which you avoid.
+        </div>
+      ) : null}
+      <div className={styles.portionRow}>
+        <label htmlFor="portion">Portion</label>
+        <select
+          id="portion"
+          value={portion.label}
+          onChange={(e) => {
+            const label = e.target.value;
+            setPortion(
+              label === CUSTOM
+                ? { label: CUSTOM, grams: 0 }
+                : (portions.find((p) => p.label === label) ?? PER_100G),
+            );
+          }}
+        >
+          {portions.map((p) => (
+            <option key={p.label} value={p.label}>
+              {p.label}
+            </option>
+          ))}
+          <option value={CUSTOM}>Other amount…</option>
+        </select>
+        {portion.label === CUSTOM ? (
+          <>
+            <label htmlFor="portion-grams" className={styles.srOnly}>
+              Grams
+            </label>
+            <input
+              id="portion-grams"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="any"
+              placeholder="grams"
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              className={styles.gramsInput}
+            />
+            <span>g</span>
+          </>
+        ) : null}
+      </div>
+      <LogForm
+        fdcId={food.fdcId}
+        grams={grams}
+        date={date}
+        onLogged={(alerts) => {
+          setLogged((prev) => ({ alerts, n: (prev?.n ?? 0) + 1 }));
+          onLogged();
+        }}
+      />
+    </section>
+  );
+  const allergensSection = (
+    <section aria-labelledby="allergens-heading">
+      <h2 id="allergens-heading">Allergens detected</h2>
+      <Allergens matches={food.allergens} />
+    </section>
+  );
+  const nutrientsSection = (
+    <section aria-labelledby="nutrients-heading">
+      <h2 id="nutrients-heading">Nutrients</h2>
+      <Nutrients food={food} grams={grams} />
+    </section>
+  );
+
   return (
     <article className={styles.food}>
       <p className={styles.crumb}>
@@ -94,61 +255,20 @@ function FoodDetailsView({ food, date }: { food: FoodDetails; date?: string }) {
       </p>
       {food.cached ? <CachedNote fetchedAt={food.fetchedAt} /> : null}
 
-      <section aria-labelledby="allergens-heading">
-        <h2 id="allergens-heading">Allergens detected</h2>
-        <Allergens matches={food.allergens} />
-      </section>
-
-      <section aria-labelledby="portion-heading">
-        <h2 id="portion-heading">Log this food</h2>
-        <div className={styles.portionRow}>
-          <label htmlFor="portion">Portion</label>
-          <select
-            id="portion"
-            value={portion.label}
-            onChange={(e) => {
-              const label = e.target.value;
-              setPortion(
-                label === CUSTOM
-                  ? { label: CUSTOM, grams: 0 }
-                  : (portions.find((p) => p.label === label) ?? PER_100G),
-              );
-            }}
-          >
-            {portions.map((p) => (
-              <option key={p.label} value={p.label}>
-                {p.label}
-              </option>
-            ))}
-            <option value={CUSTOM}>Other amount…</option>
-          </select>
-          {portion.label === CUSTOM ? (
-            <>
-              <label htmlFor="portion-grams" className={styles.srOnly}>
-                Grams
-              </label>
-              <input
-                id="portion-grams"
-                type="number"
-                inputMode="decimal"
-                min="0.1"
-                step="any"
-                placeholder="grams"
-                value={custom}
-                onChange={(e) => setCustom(e.target.value)}
-                className={styles.gramsInput}
-              />
-              <span>g</span>
-            </>
-          ) : null}
-        </div>
-        <LogForm fdcId={food.fdcId} grams={grams} date={date} />
-      </section>
-
-      <section aria-labelledby="nutrients-heading">
-        <h2 id="nutrients-heading">Nutrients</h2>
-        <Nutrients food={food} grams={grams} />
-      </section>
+      {member ? (
+        // v2 UI design, change list: for a member the log form comes first.
+        <>
+          {logSection}
+          {nutrientsSection}
+          {allergensSection}
+        </>
+      ) : (
+        <>
+          {allergensSection}
+          {logSection}
+          {nutrientsSection}
+        </>
+      )}
 
       {food.ingredientsText ? (
         <section aria-labelledby="ingredients-heading">
@@ -156,6 +276,8 @@ function FoodDetailsView({ food, date }: { food: FoodDetails; date?: string }) {
           <p data-testid="ingredients">{food.ingredientsText}</p>
         </section>
       ) : null}
+
+      <OnHealthEat stats={food.localStats} />
 
       <p className={styles.source}>
         Source: USDA FoodData Central, FDC ID {food.fdcId}. Allergens are detected by healthEat from
@@ -167,6 +289,38 @@ function FoodDetailsView({ food, date }: { food: FoodDetails; date?: string }) {
 }
 
 const CUSTOM = "__custom__";
+
+function times(n: number, one: string, many: string): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+/**
+ * "On healthEat" (v2 UI design, artboard "4. Food details"; T28's `localStats`): this week's logs
+ * by everyone, the opted-in members who logged it, and the signed-in member's own 7-day grams.
+ */
+function OnHealthEat({ stats }: { stats: LocalStats }) {
+  const { logCount7d, memberCount7d, publicLoggers, myGrams7d } = stats;
+  return (
+    <section aria-labelledby="local-heading" data-testid="local-stats">
+      <h2 id="local-heading">On healthEat</h2>
+      <p data-testid="local-week">
+        {logCount7d === 0
+          ? "Nobody has logged this food in the last 7 days."
+          : `Logged ${times(logCount7d, "time", "times")} in the last 7 days by ${times(memberCount7d, "member", "members")}.`}
+      </p>
+      {publicLoggers && publicLoggers.length > 0 ? (
+        <p data-testid="local-loggers">Members who share their logs: {publicLoggers.join(", ")}.</p>
+      ) : null}
+      {myGrams7d !== null ? (
+        <p data-testid="local-mine">
+          {myGrams7d > 0
+            ? `Your last 7 days: ${formatAmount(myGrams7d)} g in all.`
+            : "You have not logged it in your last 7 days."}
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 const TIER_LABELS: Record<FoodAllergenMatch["tier"], string> = {
   allergy: "allergy",
