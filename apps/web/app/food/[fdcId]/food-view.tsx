@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FOOD_CATEGORY_ESTIMATE_LABEL } from "@healtheat/shared";
 import type {
   AllergenAlert,
@@ -31,6 +31,10 @@ const PER_100G: ServingSize = { label: "100 g", grams: 100 };
 export function FoodView({ fdcId, date }: { fdcId: number; date?: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // The quiet re-read of the stats after a log: a newer log aborts the older read, so the last
+  // answer shown is always the newest one.
+  const statsRead = useRef<AbortController | null>(null);
+  useEffect(() => () => statsRead.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,9 +88,12 @@ export function FoodView({ fdcId, date }: { fdcId: number; date?: string }) {
       onLogged={() => {
         // The week's counts and the member's own grams changed: read them again, quietly. A failure
         // keeps the numbers from when the page opened.
-        getFood(fdcId).then(
+        statsRead.current?.abort();
+        const controller = new AbortController();
+        statsRead.current = controller;
+        getFood(fdcId, controller.signal).then(
           (r) => {
-            if (!r.ok) return;
+            if (!r.ok || controller.signal.aborted) return;
             setState((s) =>
               s.kind === "done" && s.food.fdcId === r.data.fdcId
                 ? { kind: "done", food: { ...s.food, localStats: r.data.localStats } }
@@ -164,7 +171,7 @@ function FoodDetailsView({
 
   const warning = logged ? logged.alerts : avoided;
   const logSection = (
-    <section aria-labelledby="portion-heading">
+    <section key="log" aria-labelledby="portion-heading">
       <h2 id="portion-heading">Log this food</h2>
       {warning.length > 0 ? (
         // v2 UI design, artboard "4. Food details": the avoided-allergen line sits at the top of the
@@ -224,6 +231,9 @@ function FoodDetailsView({
         fdcId={food.fdcId}
         grams={grams}
         date={date}
+        // A new attempt drops the last log's alert: until it answers, the warning from the
+        // member's settings shows, so a failed log never sits beside an earlier log's alert.
+        onAttempt={() => setLogged(null)}
         onLogged={(alerts) => {
           setLogged((prev) => ({ alerts, n: (prev?.n ?? 0) + 1 }));
           onLogged();
@@ -232,13 +242,13 @@ function FoodDetailsView({
     </section>
   );
   const allergensSection = (
-    <section aria-labelledby="allergens-heading">
+    <section key="allergens" aria-labelledby="allergens-heading">
       <h2 id="allergens-heading">Allergens detected</h2>
       <Allergens matches={food.allergens} />
     </section>
   );
   const nutrientsSection = (
-    <section aria-labelledby="nutrients-heading">
+    <section key="nutrients" aria-labelledby="nutrients-heading">
       <h2 id="nutrients-heading">Nutrients</h2>
       <Nutrients food={food} grams={grams} />
     </section>
@@ -255,20 +265,12 @@ function FoodDetailsView({
       </p>
       {food.cached ? <CachedNote fetchedAt={food.fetchedAt} /> : null}
 
-      {member ? (
-        // v2 UI design, change list: for a member the log form comes first.
-        <>
-          {logSection}
-          {nutrientsSection}
-          {allergensSection}
-        </>
-      ) : (
-        <>
-          {allergensSection}
-          {logSection}
-          {nutrientsSection}
-        </>
-      )}
+      {/* v2 UI design, change list: for a member the log form comes first. One keyed list, so a
+          change of `member` (the session check landing, a role switch, a 401 on Log) moves the
+          sections without remounting the log form and losing its meal or its answer. */}
+      {member
+        ? [logSection, nutrientsSection, allergensSection]
+        : [allergensSection, logSection, nutrientsSection]}
 
       {food.ingredientsText ? (
         <section aria-labelledby="ingredients-heading">
@@ -277,7 +279,7 @@ function FoodDetailsView({
         </section>
       ) : null}
 
-      <OnHealthEat stats={food.localStats} />
+      <OnHealthEat stats={food.localStats} member={member} />
 
       <p className={styles.source}>
         Source: USDA FoodData Central, FDC ID {food.fdcId}. Allergens are detected by healthEat from
@@ -296,9 +298,10 @@ function times(n: number, one: string, many: string): string {
 
 /**
  * "On healthEat" (v2 UI design, artboard "4. Food details"; T28's `localStats`): this week's logs
- * by everyone, the opted-in members who logged it, and the signed-in member's own 7-day grams.
+ * by everyone, the opted-in members who logged it, and the member's own 7-day grams (the API fills
+ * those for any signed-in caller; a Curator or Admin cannot log, so they are shown to members only).
  */
-function OnHealthEat({ stats }: { stats: LocalStats }) {
+function OnHealthEat({ stats, member }: { stats: LocalStats; member: boolean }) {
   const { logCount7d, memberCount7d, publicLoggers, myGrams7d } = stats;
   return (
     <section aria-labelledby="local-heading" data-testid="local-stats">
@@ -311,7 +314,7 @@ function OnHealthEat({ stats }: { stats: LocalStats }) {
       {publicLoggers && publicLoggers.length > 0 ? (
         <p data-testid="local-loggers">Members who share their logs: {publicLoggers.join(", ")}.</p>
       ) : null}
-      {myGrams7d !== null ? (
+      {member && myGrams7d !== null ? (
         <p data-testid="local-mine">
           {myGrams7d > 0
             ? `Your last 7 days: ${formatAmount(myGrams7d)} g in all.`

@@ -347,7 +347,14 @@ test("details for a member: the form first, the avoided allergen above Log, and 
     });
   });
   let alerts: unknown[] = [];
+  let answer: "created" | "lost" | "signedOut" = "created";
   await page.route("**/api/users/me/logs", (route) => {
+    if (answer === "lost") return route.abort("failed");
+    if (answer === "signedOut")
+      return route.fulfill({
+        status: 401,
+        json: { error: "unauthenticated", message: "Log in first." },
+      });
     logged = true;
     return route.fulfill({
       status: 201,
@@ -409,8 +416,32 @@ test("details for a member: the form first, the avoided allergen above Log, and 
   // When the API matched nothing (the dictionary changed since), the warning goes too.
   alerts = [];
   await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-done")).toBeVisible();
   await expect(page.getByTestId("log-alert")).toHaveCount(0);
   await expect(page.getByTestId("avoid-warning")).toHaveCount(0);
+
+  // A failed log never sits beside an earlier log's alert: the settings warning comes back instead.
+  alerts = [details().allergens[0]];
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-alert")).toBeVisible();
+  answer = "lost";
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-error")).toBeVisible();
+  await expect(page.getByTestId("log-alert")).toHaveCount(0);
+  await expect(page.getByTestId("avoid-warning")).toHaveText("Contains Milk, which you avoid.");
+
+  // A session that ended answers Log with 401: the page stops treating the visitor as a member and
+  // moves the sections back, but the log form keeps its meal and shows the log-in prompt.
+  await page.getByLabel("Meal").selectOption("dinner");
+  answer = "signedOut";
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-signed-out")).toBeVisible();
+  await expect
+    .poll(() => sectionOrder(page))
+    .toEqual(["Allergens detected", "Log this food", "Nutrients", "Ingredients", "On healthEat"]);
+  await expect(page.getByTestId("log-signed-out")).toBeVisible();
+  await expect(page.getByLabel("Meal")).toHaveValue("dinner");
+  await expect(page.getByTestId("local-mine")).toHaveCount(0);
 });
 
 // #51: the API writes one entry per requestId, so a tap repeated after a lost answer must reuse it,

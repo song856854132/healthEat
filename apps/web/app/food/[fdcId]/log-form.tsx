@@ -24,17 +24,20 @@ type Outcome =
  * it is needed"), so a signed-out visitor gets a log-in prompt instead of a hidden button. Logs to
  * today in the member's time zone (the API's default), or to `date` when the visit started from that
  * day's log (backfill; a date after today is refused by the API with date_in_future). The alerts a log
- * returns go to `onLogged`: Details shows them at the top of its "Log this food" section.
+ * returns go to `onLogged`: Details shows them at the top of its "Log this food" section. `onAttempt`
+ * marks the start of each attempt that reaches the API.
  */
 export function LogForm({
   fdcId,
   grams,
   date,
+  onAttempt,
   onLogged,
 }: {
   fdcId: number;
   grams: number;
   date?: string;
+  onAttempt: () => void;
   onLogged: (alerts: AllergenAlert[]) => void;
 }) {
   const [meal, setMeal] = useState<Meal>(() => mealForHour(new Date().getHours()));
@@ -79,6 +82,7 @@ export function LogForm({
     busy.current = true;
     setPending(true);
     setOutcome(null);
+    onAttempt();
     const result = await logFood(parsed.data);
     busy.current = false;
     setPending(false);
