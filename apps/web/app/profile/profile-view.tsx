@@ -4,11 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { MemberProfileInput } from "@healtheat/shared";
+import { AccountUpdateInput, MemberProfileInput } from "@healtheat/shared";
 import type { MeResponse, MemberProfileView } from "@healtheat/shared";
 import { useAuth } from "../auth-context";
 import { Field } from "../field";
-import { deleteAccount, getMemberProfile, updateMemberProfile } from "../lib/account";
+import {
+  deleteAccount,
+  getMemberProfile,
+  updateAccount,
+  updateMemberProfile,
+} from "../lib/account";
 import { firstPerField } from "../lib/form";
 import { ROLE_LABELS, orderedRoles } from "../lib/roles";
 import { AdminProfileSection, CuratorProfileSection } from "./role-profiles";
@@ -90,8 +95,6 @@ function AccountSection({ me }: { me: MeResponse }) {
       <dl className={styles.facts}>
         <dt>Username</dt>
         <dd data-testid="profile-username">{me.user.username}</dd>
-        <dt>Email</dt>
-        <dd>{me.user.email}</dd>
         <dt>Roles</dt>
         <dd>
           {orderedRoles(me.user.roles)
@@ -106,7 +109,91 @@ function AccountSection({ me }: { me: MeResponse }) {
         </dd>
       </dl>
       <p className="hint">Your username cannot be changed. Other people see only your username.</p>
+      <EmailForm key={me.user.username} username={me.user.username} email={me.user.email} />
     </section>
+  );
+}
+
+/**
+ * The account's email (v2 UI design, artboard "9. Profile": the Account form; PUT /api/users/me,
+ * T27). The username is never sent: it cannot change. The answer is the whole account, which also
+ * updates the nav.
+ */
+function EmailForm({ username, email: initial }: { username: string; email: string }) {
+  const [email, setEmail] = useState(initial);
+  const [errors, setErrors] = useState<{ form?: string; email?: string }>({});
+  const [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+  const { recheck, setMe } = useAuth();
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy.current) return;
+    setSaved(false);
+    const parsed = AccountUpdateInput.safeParse({ email });
+    if (!parsed.success) {
+      setErrors({ email: "Enter an email address, like name@example.com." });
+      return;
+    }
+    busy.current = true;
+    setPending(true);
+    setErrors({});
+    try {
+      const switched = await confirmSession(recheck, username);
+      if (switched) {
+        setErrors({ form: switched });
+        return;
+      }
+      const result = await updateAccount(parsed.data);
+      if (result.ok) {
+        setMe(result.data);
+        setEmail(result.data.user.email);
+        setSaved(true);
+      } else if (result.failure.error === "conflict") {
+        setErrors({ email: result.failure.message });
+      } else {
+        setErrors({ form: result.failure.message });
+      }
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className="auth-form" onSubmit={onSubmit} noValidate data-testid="email-form">
+      <fieldset disabled={pending} className={styles.fieldset}>
+        {errors.form ? (
+          <p role="alert" className="form-error">
+            {errors.form}
+          </p>
+        ) : null}
+        <Field
+          name="email"
+          label="Email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setSaved(false);
+          }}
+          hint="Used to sign you in and never shown to other people."
+          error={errors.email}
+        />
+        <div className={styles.actions}>
+          <button type="submit" disabled={pending} aria-busy={pending || undefined}>
+            {pending ? "Saving…" : "Save email"}
+          </button>
+          {saved ? (
+            <span role="status" className="hint">
+              Saved.
+            </span>
+          ) : null}
+        </div>
+      </fieldset>
+    </form>
   );
 }
 
@@ -277,12 +364,8 @@ function SharingForm({
           <span>Show my phone number on my public profile</span>
         </label>
         <div className={styles.actions}>
-          <button
-            type="submit"
-            className="primary"
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
+          {/* v2 UI design, change list: four independent forms, each with its own bordered Save. */}
+          <button type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save"}
           </button>
           {saved ? (
@@ -297,12 +380,15 @@ function SharingForm({
 }
 
 /**
- * "Delete account" with confirmation (design doc C5, R3-11): typing the username arms the button,
- * then DELETE /api/users/me runs the T5 cascade and ends the session.
+ * "Delete account" with confirmation (design doc C5, R3-11): the typed username must match, else the
+ * field says so (v2 UI design, change list: "Type hungju exactly to delete the account."); then
+ * DELETE /api/users/me runs the T5 cascade and ends the session. The button stays enabled, so a
+ * keyboard or screen reader user learns why nothing happened instead of meeting a dead control.
  */
 function DeleteSection({ username, onDeleted }: { username: string; onDeleted: () => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -311,7 +397,12 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy.current || !confirmed) return;
+    if (busy.current) return;
+    if (!confirmed) {
+      setMismatch(true);
+      document.getElementById("field-confirm-username")?.focus();
+      return;
+    }
     busy.current = true;
     setPending(true);
     setError(null);
@@ -350,13 +441,17 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
             autoCapitalize="none"
             spellCheck={false}
             value={typed}
-            onChange={(e) => setTyped(e.target.value)}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setMismatch(false);
+            }}
+            error={mismatch ? `Type ${username} exactly to delete the account.` : undefined}
           />
           <div className={styles.actions}>
             <button
               type="submit"
               className={styles.deleteButton}
-              disabled={!confirmed || pending}
+              disabled={pending}
               aria-busy={pending || undefined}
             >
               {pending ? "Deleting…" : "Delete my account permanently"}
@@ -367,6 +462,7 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
               onClick={() => {
                 setOpen(false);
                 setTyped("");
+                setMismatch(false);
                 setError(null);
               }}
             >

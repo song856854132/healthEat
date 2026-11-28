@@ -339,12 +339,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
           </p>
         ) : null}
         <div className={styles.actions}>
-          <button
-            type="submit"
-            className="primary"
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
+          <button type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save details"}
           </button>
           {status ? (

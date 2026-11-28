@@ -25,7 +25,7 @@ test("the nav opens the profile, and sharing choices and the phone are saved", a
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your profile");
   await expect(page.getByTestId("profile-username")).toHaveText(account.username);
-  await expect(page.getByRole("main")).toContainText(account.email);
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(account.email);
 
   const publicLogs = page.getByRole("checkbox", { name: /Public logs/ });
   const showPhone = page.getByRole("checkbox", { name: /Show my phone number/ });
@@ -65,6 +65,59 @@ test("the nav opens the profile, and sharing choices and the phone are saved", a
   });
   const hidden = await page.request.get(`/api/users/${account.username}`);
   expect(((await hidden.json()) as { phone: string | null }).phone).toBeNull();
+});
+
+// v2 UI design (T37): the Account section is a form of its own, and no Save on the page is filled.
+test("the email is edited from the Account form, and every Save is a bordered button", async ({
+  page,
+}) => {
+  const account = await signUp(page, "pe");
+  await page.goto("/profile");
+  const form = page.getByTestId("email-form");
+  const email = form.getByLabel("Email", { exact: true });
+  await expect(email).toHaveValue(account.email, { timeout: 30_000 });
+
+  // Checked before the API is called.
+  let puts = 0;
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && new URL(r.url()).pathname === "/api/users/me") puts += 1;
+  });
+  await email.fill("not an email");
+  await form.getByRole("button", { name: "Save email" }).click();
+  await expect(page.locator("#field-email-error")).toContainText("Enter an email address");
+  expect(puts).toBe(0);
+
+  // Saved, lowercased by the API, and the session now carries it.
+  const next = `New_${account.email}`;
+  await email.fill(next);
+  await form.getByRole("button", { name: "Save email" }).click();
+  await expect(form.getByRole("status")).toHaveText("Saved.", { timeout: 30_000 });
+  await expect(email).toHaveValue(next.toLowerCase());
+  const me = await page.request.get("/api/auth/me");
+  expect(((await me.json()) as { user: { email: string } }).user.email).toBe(next.toLowerCase());
+  await page.reload();
+  await expect(page.getByTestId("email-form").getByLabel("Email", { exact: true })).toHaveValue(
+    next.toLowerCase(),
+    { timeout: 30_000 },
+  );
+
+  // Another account's email is refused on the field.
+  await page.route("**/api/users/me", (route) =>
+    route.request().method() === "PUT"
+      ? route.fulfill({ status: 409, json: { error: "conflict" } })
+      : route.continue(),
+  );
+  await email.fill("taken@example.com");
+  await form.getByRole("button", { name: "Save email" }).click();
+  await expect(page.locator("#field-email-error")).toHaveText(
+    "Another account already uses that email.",
+  );
+
+  // Four independent forms, none of them with a filled Save.
+  await expect(page.getByTestId("body-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("allergen-settings-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Save/ })).toHaveCount(4);
+  await expect(page.locator("main button.primary")).toHaveCount(0);
 });
 
 test("Delete never removes an account another tab signed in to meanwhile", async ({ page }) => {
@@ -123,16 +176,27 @@ test("Delete account asks for the username, deletes, and the account cannot log 
   // Cancel leaves everything as it was.
   await page.getByRole("button", { name: "Delete account…" }).click();
   const confirm = page.getByRole("button", { name: "Delete my account permanently" });
-  await expect(confirm).toBeDisabled();
+  await expect(confirm).toBeEnabled();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toHaveCount(0);
 
+  // A name that does not match deletes nothing and says what to type (v2 UI design, T37).
+  let deletes = 0;
+  page.on("request", (r) => {
+    if (r.method() === "DELETE" && new URL(r.url()).pathname === "/api/users/me") deletes += 1;
+  });
   await page.getByRole("button", { name: "Delete account…" }).click();
   const typed = page.getByLabel(/Type your username/);
   await typed.fill("someone_else");
-  await expect(confirm).toBeDisabled();
+  await confirm.click();
+  await expect(page.locator("#field-confirm-username-error")).toHaveText(
+    `Type ${account.username} exactly to delete the account.`,
+  );
+  await expect(typed).toBeFocused();
+  await expect(typed).toHaveAttribute("aria-invalid", "true");
+  expect(deletes).toBe(0);
   await typed.fill(account.username);
-  await expect(confirm).toBeEnabled();
+  await expect(page.locator("#field-confirm-username-error")).toHaveCount(0);
   await confirm.click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Account deleted", {

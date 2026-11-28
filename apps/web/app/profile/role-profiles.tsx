@@ -52,7 +52,7 @@ function ProfileSection<T>({
 function SaveRow({ pending, saved }: { pending: boolean; saved: boolean }) {
   return (
     <div className={styles.actions}>
-      <button type="submit" className="primary" disabled={pending} aria-busy={pending || undefined}>
+      <button type="submit" disabled={pending} aria-busy={pending || undefined}>
         {pending ? "Saving…" : "Save"}
       </button>
       {saved ? (

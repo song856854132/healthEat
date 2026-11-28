@@ -297,12 +297,7 @@ function AllergenForm({
           meter shows the count only.
         </p>
         <div className={styles.actions}>
-          <button
-            type="submit"
-            className="primary"
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
+          <button type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save allergens"}
           </button>
           {saved ? (
