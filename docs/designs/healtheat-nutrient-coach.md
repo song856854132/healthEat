@@ -1395,6 +1395,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Test review — user flows
   - Files: e2e/*.spec.ts
   - Verify: `npm run e2e` green against the local stack
+  - Flows (the coverage diagram's list is not in the repo; reconstructed 2026-11-29 from Testing's three smoke flows, Success Criteria's demo and issue #15's file names): (1) register and log a food and (2) anonymous search to Details to the sign-in prompt, `search-details.spec.ts` against real USDA; (3) the coaching loop, `coaching-loop.spec.ts`, nothing mocked: a member avoiding soy logs a Branded dark chocolate with soy lecithin, Details and Home's alert strip raise the hard alert, and logging close the gap's first suggestion raises the lowest band's intake; (4) photo logging, `photo-log.spec.ts` (the vision call mocked, the log route real); (5) account deletion, `profile.spec.ts` (real stack; the deleted account cannot log in); (6) a Curator's dictionary edit and (7) an Admin's account changes, `curate.spec.ts` and `admin.spec.ts` with mocked sessions, since neither role can be had on a preview from a spec (`e2e/role-mocks.ts`), the role guards and the re-match being API tests. USDA-dependent specs skip on the local stack when the shared DEMO_KEY is spent; against a preview (USDA_API_KEY set) they must pass
 - [ ] **T18 (P3, human: ~half day / CC: ~20 min)** — apps/api/eval — Vision eval: 10 reference photos, baseline JSON, items present and grams within 2x
   - Surfaced by: Test review — [→EVAL] LLM scope
   - Files: apps/api/eval/vision/
