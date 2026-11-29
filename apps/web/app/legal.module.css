@@ -17,6 +17,13 @@
 .page li {
   overflow-wrap: anywhere;
 }
+/* Reading width (v2 UI design, change list; T39): running text stops at about 65 characters a line
+   inside the 720px column. The cookie table keeps the column's full width. */
+.page > p,
+.page > ul,
+.page > ol {
+  max-width: 65ch;
+}
 .page ul {
   padding-left: 1.25rem;
 }
