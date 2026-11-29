@@ -18,8 +18,9 @@
   overflow-wrap: anywhere;
 }
 /* Reading width (v2 UI design, change list; T39): running text stops at about 65 characters a line
-   inside the 720px column. The cookie table keeps the column's full width. */
-.page > p,
+   inside the 720px column. The cookie table, the bordered citation box and the related-links rule at
+   the foot keep the column's full width. */
+.page > p:not(.citation):not(.related),
 .page > ul,
 .page > ol {
   max-width: 65ch;

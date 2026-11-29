@@ -23,23 +23,30 @@ test("Privacy and About keep running text to about 65 characters a line on a wid
         probe.remove();
         return w;
       };
-      const blocks = [...main.querySelectorAll(":scope > p, :scope > ul")].map((el) => ({
+      // Running text: paragraphs (but the citation box and the related-links foot) and lists.
+      const text =
+        ':scope > p:not([class*="citation"]):not([class*="related"]), :scope > ul, :scope > ol';
+      const blocks = [...main.querySelectorAll(text)].map((el) => ({
         width: el.getBoundingClientRect().width,
         cap: ch65(el),
       }));
       const style = getComputedStyle(main);
       const column =
         main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const table = main.querySelector("table")?.getBoundingClientRect().width ?? null;
+      const full = [
+        ...main.querySelectorAll(':scope > p[class*="citation"], :scope > p[class*="related"]'),
+        ...main.querySelectorAll("table"),
+      ].map((el) => el.getBoundingClientRect().width);
       const bodyCap = ch65(main);
-      return { blocks, column, table, bodyCap };
+      return { blocks, column, full, bodyCap };
     });
     expect(sizes.blocks.length, url).toBeGreaterThan(3);
     for (const b of sizes.blocks) expect(b.width, url).toBeLessThanOrEqual(b.cap + 1);
     // Body text is narrower than the column: the cap is what stops it.
     expect(sizes.bodyCap, url).toBeLessThan(sizes.column);
-    // The privacy page's cookie table still uses the whole column.
-    if (sizes.table !== null) expect(sizes.table, url).toBeGreaterThan(sizes.bodyCap);
+    // The related-links rule, the citation box and the cookie table keep the whole column.
+    expect(sizes.full.length, url).toBeGreaterThan(0);
+    for (const w of sizes.full) expect(w, url).toBeGreaterThan(sizes.column - 2);
   }
 });
 
@@ -59,4 +66,18 @@ test("headings follow the scale on a page that does not size its own", async ({ 
     };
   });
   expect(sizes).toEqual({ h1: 2, h2: 1.25 });
+});
+
+test("an h3 is the body size and keeps the browser's bold", async ({ page }) => {
+  // Home's feed sizes its h3s but leaves their weight to the global rule.
+  await page.goto("/");
+  const h3 = page.getByRole("heading", { level: 3, name: "Most-logged foods" });
+  await expect(h3).toBeVisible({ timeout: 30_000 });
+  const style = await h3.evaluate((el) => ({
+    size: parseFloat(getComputedStyle(el).fontSize),
+    root: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    weight: getComputedStyle(el).fontWeight,
+  }));
+  expect(style.size / style.root).toBe(1);
+  expect(style.weight).toBe("700");
 });
