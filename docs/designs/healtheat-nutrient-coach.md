@@ -1385,7 +1385,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Verify: `npm test` and `npm run e2e` pass locally; Actions green on a PR
 - [x] **T15 (P2, human: ~2 days / CC: ~1 hr)** — apps/api + packages/shared — Unit tests: coverage7d (|L| = 7, 4, 0; boundaries; sodium CDRR), daily confidence, matcher (parens, description), exposure, gap ranking filter, zod schemas
   - Surfaced by: Test review — coverage diagram gaps (code paths)
-  - Files: apps/api/src/services/*.test.ts, packages/shared/src/*.test.ts
+  - Files: apps/api/test/*.test.ts, packages/shared/src/*.test.ts
   - Verify: `vitest run --coverage` shows 100% branches for summary.ts and dictionary.ts (amended 2026-11-18, eng review of the lane A finish plan, D13: summary.ts at 100% branches, dictionary.ts at its measured branch baseline, 94%, in the root vitest.config.ts)
 - [x] **T16 (P2, human: ~2 days / CC: ~1 hr)** — apps/api — API tests: role guards, ownership, throttle, username immutability, USDA fixture, vision mock, delete cascade
   - Surfaced by: Test review — coverage diagram gaps (routes)
@@ -1427,7 +1427,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Implementation Tasks: order and dependencies, Lane B item 3
   - Files: apps/web/app/search/page.tsx, apps/web/app/search/results.tsx, apps/web/app/search/search-form.tsx, apps/web/app/food/[fdcId]/page.tsx, apps/web/app/food/[fdcId]/food-view.tsx, apps/web/app/food/[fdcId]/log-form.tsx, apps/web/app/lib/foods.ts, e2e/search-details.spec.ts
   - Verify: Playwright: search USDA, open a result, log it (log-in prompt when signed out); URL keeps query, data type and page across Next, reload and Back; cached label; usda_unavailable with Try again; allergen chips and portion scaling; unknown and malformed fdcId; no horizontal scroll at 360 px
-  - Not yet: Details `localStats` (#39, lane A); Curator synonym breakdown and member-only result actions
+  - Not yet: showing Details `localStats` on the web (the API side shipped with T28, #57; the web display is proposed as T36, 2026-11-28); Curator synonym breakdown and member-only result actions
 
 - [x] **T25 (#48, P1, human: ~2 days / CC: ~1.5 hr)** — apps/api + packages/shared — Weekly summary: `GET /api/users/me/summary?weekEnding=` with 7-day coverage bands, today's calorie meter, exposure meter and today's alerts; DRI table with an adult reference row (targets for members without sex or age, `targetBasis: "reference"`); `TRACKED_NUTRIENTS` with canonical ids and unit conversions; a nutrient a food does not report is unknown, not zero (`dataCoverage`, "not enough data" below 50%); `calorieMeter: null` with `profile_incomplete` when the band cannot be set or computed; allergens through a batched `allergensForFoods`
   - Surfaced by: eng review 2026-11-18 (REST table row with no task; decisions D4, D7, D9, D11)
@@ -1449,13 +1449,13 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Implementation Tasks: order and dependencies, Lane B item 4
   - Files: apps/web/app/log/page.tsx, apps/web/app/log/today-redirect.tsx, apps/web/app/log/[date]/page.tsx, apps/web/app/log/[date]/day-log.tsx, apps/web/app/lib/logs.ts, apps/web/app/lib/foods.ts, apps/web/app/search/*, apps/web/app/food/[fdcId]/*, apps/web/app/nav.tsx, e2e/day-log.spec.ts
   - Verify: Playwright: signed-out redirect; malformed date 404; `/log` opens today; entries grouped by meal with photo confidence; edit moves an entry to its new meal; delete after confirming; a 404 on delete counts as deleted; Add food on a past day posts that `date`; edit and delete against the real routes; no horizontal scroll at 360 px
-  - Not yet: Member Home widgets (the next lane B task). The photo confirm step followed with T13's web half (2026-11-26)
+  - Followed: Member Home's widgets with T30 (2026-11-22), and the photo confirm step with T13's web half (2026-11-26)
 
 - [x] **T30 (#70, P1, human: ~1.5 days / CC: ~1 hr)** — apps/web + e2e — Home at `/`: anonymous feed (this week's most-logged foods, most-detected allergens, newest public profiles, one labelled "example week" band, a way in) and Member Home in the wireframe's order (today's hard alert strip, calorie meter or a profile prompt, the 7-day bands, exposure meter, close the gap for any low band, log bar), with T19's band rendering (lane B item 4, Member Home half; T19 folded in)
   - Surfaced by: Implementation Tasks: order and dependencies, Lane B items 4 and 5
   - Files: apps/web/app/page.tsx, apps/web/app/home-view.tsx, apps/web/app/home.module.css, apps/web/app/lib/home.ts, apps/web/app/lib/example-week.ts, apps/web/app/lib/foods.ts, apps/web/components/NutrientBand.tsx, apps/web/components/NutrientBand.module.css, e2e/home.spec.ts
   - Verify: Playwright: anonymous feed from the real API, populated, empty and failed feeds from mocks; a new member's Home from the real API (empty bands, profile prompt, log bar into `/search`); the 4-of-7 fixture (T19: header, urgency order, seven dots per row, hatched/plain/outlined read from computed styles); alert strip, calorie meter and exposure meter; close the gap switching between low bands; summary error with Try again
-  - Not yet: an allergen-settings page for the exposure meter (T31, #74); links from public profiles (no `/profile/[username]` page yet). Curator and Admin Homes followed with T21's web half (2026-11-24); the log bar's "Log by photo" with T13's web half (2026-11-26)
+  - Not yet: links from public profiles (no `/profile/[username]` page yet). Followed: the allergen settings for the exposure meter with T31 (#74, merged 2026-11-26), Curator and Admin Homes with T21's web half (2026-11-24), and the log bar's "Log by photo" with T13's web half (2026-11-26)
 
 - [x] **T31 (#74, P1, human: ~1 day / CC: ~40 min)** — apps/web + e2e — Member settings on `/profile`: allergens to avoid or track with weekly thresholds (`GET/PUT /api/users/me/allergens`, the complete list), and body details, activity level, the member's own calorie band and time zone (`PUT /api/users/me/profiles/member`, only those fields); Member Home's calorie, target and exposure prompts link to `/profile#body` and `/profile#allergens` (T12's and T30's "Not yet"; number proposed 2026-11-25, merged by the owner 2026-11-26)
   - Surfaced by: T12 and T30 "Not yet" lines; Member Home's meters stay empty without these settings
@@ -1467,7 +1467,7 @@ _No new tasks from Performance beyond T9 and T10. T21 and T22 added by the D18 s
 
 ## Implementation Tasks: order and dependencies
 
-Added 2026-11-07 for the two-person team. T1, T2 and T20 are done. Nothing below exists yet except what the scaffold provides (Express app shell, Next.js shell, shared zod package, CI/CD). Update 2026-11-11: T9 is done (T9a reliability baseline and models, T9b auth and sessions; see What already exists), so lane A continues at T7.
+Added 2026-11-07 for the two-person team. T1, T2 and T20 are done. Nothing below exists yet except what the scaffold provides (Express app shell, Next.js shell, shared zod package, CI/CD). Update 2026-11-11: T9 is done (T9a reliability baseline and models, T9b auth and sessions; see What already exists), so lane A continues at T7. Update 2026-11-29: most tasks below have shipped since; the checkboxes in Implementation Tasks are the record of what is done, and this order is kept for its dependencies.
 
 Lane A (owner: `apps/api`, `packages/shared`), in order:
 1. **T9** reliability baseline, plus the auth routes and session store the plan's phase 0 describes (register, login, logout, `GET /api/auth/me`, Mongoose models for `User` and the three profiles; needs Atlas and `MONGODB_URI`). Everything else in lane A depends on it.
