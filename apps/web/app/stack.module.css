@@ -1,11 +1,17 @@
 /*
  * Tables that become labelled lists on a phone (v2 UI design, change list: "Tables with .stack become
  * labelled lists under 600px"; T38). Each row is one item; each cell shows its column's name from
- * data-label, so nothing has to scroll sideways. The column headers stay in the page for screen
- * readers. Doubled class selectors so these win over manage.module.css's .table rules (right-aligned
- * numbers, nowrap headers) whichever stylesheet loads last.
+ * data-label, so nothing has to scroll sideways. Doubled class selectors so these win over
+ * manage.module.css's .table rules (right-aligned numbers, nowrap headers) whichever stylesheet loads
+ * last.
+ *
+ * The label floats into the cell's left padding, so everything in the cell (a link and a "(you)", a
+ * row of chips, a line of text) flows in the value column after it, however many children it has.
+ * The tables carry explicit ARIA roles, since changing a table's display can drop its semantics in
+ * some browsers; the column headers stay in the page, and the drawn labels get empty alt text
+ * (content: ... / "") so a screen reader does not hear each name twice.
  */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .stack.stack thead {
     position: absolute;
     width: 1px;
@@ -26,10 +32,8 @@
   }
   .stack.stack tbody th,
   .stack.stack td {
-    display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: 8px;
-    padding: 3px 0;
+    display: flow-root;
+    padding: 3px 0 3px calc(6.5rem + 8px);
     border: 0;
     text-align: left;
     white-space: normal;
@@ -37,6 +41,10 @@
   .stack.stack tbody th::before,
   .stack.stack td::before {
     content: attr(data-label);
+    content: attr(data-label) / "";
+    float: left;
+    width: 6.5rem;
+    margin-left: calc(-6.5rem - 8px);
     font-weight: 600;
   }
 }

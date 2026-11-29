@@ -32,20 +32,29 @@ export async function holdsFor(check: () => Promise<void>, ms = 2_000): Promise<
 
 /**
  * T38: at phone width a stacked table (stack.module.css) shows each row as a labelled list. Checks the
- * row's cells name their columns in order (`labels`), the column headers are out of sight but still
- * in the page, and nothing scrolls sideways.
+ * row's cells name their columns in order (`labels`), everything in a cell sits in the value column
+ * (right of the label, however many children the cell has), the column headers are out of sight but
+ * still in the page, and nothing scrolls sideways.
  */
 export async function expectStackedRow(row: Locator, labels: string[]): Promise<void> {
   const cells = row.locator(":scope > th, :scope > td");
   await expect(cells).toHaveCount(labels.length);
   const shown = await cells.evaluateAll((els) =>
-    els.map((el) => ({
-      label: el.getAttribute("data-label"),
-      drawn: !["none", "normal"].includes(getComputedStyle(el, "::before").content),
-      display: getComputedStyle(el).display,
-    })),
+    els.map((el) => {
+      const left = el.getBoundingClientRect().left;
+      // 6.5rem of label column: every child element starts at or after it.
+      const column = left + 6.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return {
+        label: el.getAttribute("data-label"),
+        drawn: !["none", "normal"].includes(getComputedStyle(el, "::before").content),
+        display: getComputedStyle(el).display,
+        inValueColumn: [...el.children].every((c) => c.getBoundingClientRect().left >= column),
+      };
+    }),
   );
-  expect(shown).toEqual(labels.map((label) => ({ label, drawn: true, display: "grid" })));
+  expect(shown).toEqual(
+    labels.map((label) => ({ label, drawn: true, display: "flow-root", inValueColumn: true })),
+  );
   expect(await row.evaluate((el) => getComputedStyle(el).display)).toBe("block");
   const table = row.locator("xpath=ancestor::table[1]");
   const head = table.locator("thead");

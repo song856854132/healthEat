@@ -133,12 +133,15 @@ test("on a phone, Admin Home and Users list each account with its column names",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(page.getByTestId("admin-home")).toBeVisible({ timeout: 30_000 });
-  await expectStackedRow(page.getByTestId("user-row").first(), [
-    "Username",
-    "Roles",
-    "Status",
-    "Joined",
-  ]);
+  // Rows with more than one thing in a cell: two role chips, the link and "(you)", two status chips.
+  for (const n of [0, 1, 2]) {
+    await expectStackedRow(page.getByTestId("user-row").nth(n), [
+      "Username",
+      "Roles",
+      "Status",
+      "Joined",
+    ]);
+  }
 
   await page.goto("/admin/users");
   await expect(page.getByTestId("user-row")).toHaveCount(3, { timeout: 30_000 });
@@ -150,9 +153,19 @@ test("on a phone, Admin Home and Users list each account with its column names",
     "Joined",
   ]);
 
-  // On a wide screen it is a table again, with its column headers.
+  // On a wide screen both are tables again, with their column headers.
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("columnheader", { name: "Email" })).toBeVisible();
+  expect(
+    await page
+      .getByTestId("user-row")
+      .first()
+      .evaluate((el) => getComputedStyle(el).display),
+  ).toBe("table-row");
+  await page.goto("/");
+  await expect(page.getByRole("columnheader", { name: "Joined" })).toBeVisible({
+    timeout: 30_000,
+  });
   expect(
     await page
       .getByTestId("user-row")

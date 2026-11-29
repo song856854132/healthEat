@@ -82,30 +82,40 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
           <p className={styles.muted}>No accounts yet.</p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={`${styles.table} ${stack.stack}`}>
-              <thead>
-                <tr>
-                  <th scope="col">Username</th>
-                  <th scope="col">Roles</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Joined</th>
+            {/* Explicit roles: the stacked phone layout changes the table's display, and some browsers
+                then drop its table semantics (stack.module.css). */}
+            <table className={`${styles.table} ${stack.stack}`} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Username
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Roles
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Status
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Joined
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {users.users.map((u) => (
-                  <tr key={u.username} data-testid="user-row">
-                    <th scope="row" data-label="Username">
+                  <tr role="row" key={u.username} data-testid="user-row">
+                    <th scope="row" role="rowheader" data-label="Username">
                       <Link href={userHref(u.username)}>{u.username}</Link>
                       {u.username === self ? <span className={styles.muted}> (you)</span> : null}
                     </th>
-                    <td data-label="Roles">
+                    <td role="cell" data-label="Roles">
                       {orderedRoles(u.roles).map((r) => (
                         <span key={r} className={styles.chip}>
                           {ROLE_LABELS[r]}
                         </span>
                       ))}
                     </td>
-                    <td data-label="Status">
+                    <td role="cell" data-label="Status">
                       <span
                         className={`${styles.chip} ${u.status === "suspended" ? styles.chipWarn : ""}`}
                       >
@@ -117,7 +127,7 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
                         </span>
                       ) : null}
                     </td>
-                    <td data-label="Joined">
+                    <td role="cell" data-label="Joined">
                       <time dateTime={u.createdAt}>{formatDay(u.createdAt)}</time>
                     </td>
                   </tr>

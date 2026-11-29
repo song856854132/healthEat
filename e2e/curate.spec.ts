@@ -116,6 +116,26 @@ test("on a phone, Curator Home and the dictionary list each allergen with its co
     "Source",
     "Re-match",
   ]);
+
+  // On a wide screen both are tables again, with their column headers.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("columnheader", { name: "Keywords" })).toBeVisible();
+  expect(
+    await page
+      .getByTestId("allergen-row")
+      .first()
+      .evaluate((el) => getComputedStyle(el).display),
+  ).toBe("table-row");
+  await page.goto("/");
+  await expect(page.getByRole("columnheader", { name: "Ingredient text" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(
+    await page
+      .getByTestId("dictionary-row")
+      .first()
+      .evaluate((el) => getComputedStyle(el).display),
+  ).toBe("table-row");
 });
 
 test("Add allergen: checked before sending, a taken key is refused, and the new entry opens", async ({
