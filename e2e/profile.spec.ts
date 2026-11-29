@@ -70,6 +70,7 @@ test("the nav opens the profile, and sharing choices and the phone are saved", a
 // v2 UI design (T37): the Account section is a form of its own, and no Save on the page is filled.
 test("the email is edited from the Account form, and every Save is a bordered button", async ({
   page,
+  request,
 }) => {
   const account = await signUp(page, "pe");
   await page.goto("/profile");
@@ -101,16 +102,16 @@ test("the email is edited from the Account form, and every Save is a bordered bu
     { timeout: 30_000 },
   );
 
-  // Another account's email is refused on the field.
-  await page.route("**/api/users/me", (route) =>
-    route.request().method() === "PUT"
-      ? route.fulfill({ status: 409, json: { error: "conflict" } })
-      : route.continue(),
-  );
-  await email.fill("taken@example.com");
+  // Another account's email is refused on the field, by the real API. `request` keeps its own cookies,
+  // so registering there leaves this page signed in as the first account.
+  const other = makeAccount("po");
+  const reg = await request.post("/api/auth/register", { data: other });
+  expect(reg.status(), await reg.text()).toBe(201);
+  await email.fill(other.email);
   await form.getByRole("button", { name: "Save email" }).click();
   await expect(page.locator("#field-email-error")).toHaveText(
     "Another account already uses that email.",
+    { timeout: 30_000 },
   );
 
   // Four independent forms, none of them with a filled Save.
@@ -194,6 +195,11 @@ test("Delete account asks for the username, deletes, and the account cannot log 
   );
   await expect(typed).toBeFocused();
   await expect(typed).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#field-confirm-username-error")).toHaveAttribute("role", "alert");
+  // "Exactly" means it: the name in capitals is refused too.
+  await typed.fill(account.username.toUpperCase());
+  await confirm.click();
+  await expect(page.locator("#field-confirm-username-error")).toBeVisible();
   expect(deletes).toBe(0);
   await typed.fill(account.username);
   await expect(page.locator("#field-confirm-username-error")).toHaveCount(0);

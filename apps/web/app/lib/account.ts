@@ -18,7 +18,6 @@ const MESSAGES: Record<string, string> = {
   account_suspended: "This account is suspended.",
   account_deletion_pending: "This account is being deleted. Log in again to finish deleting it.",
   validation_error: "Some fields are not valid.",
-  conflict: "Another account already uses that email.",
   last_admin:
     "You are the only Admin, so this account cannot be deleted until another Admin exists.",
   database_unavailable: "The database is not answering right now. Try again in a moment.",
@@ -85,7 +84,13 @@ export async function updateAccount(body: AccountUpdateInput): Promise<AccountRe
     body: JSON.stringify(body),
   });
   if (!(res instanceof Response)) return res;
-  if (!res.ok) return failure(res);
+  if (!res.ok) {
+    const refused = await failure(res);
+    // Worded here, not in MESSAGES: on the profile routes a 409 conflict means something else.
+    if (!refused.ok && refused.failure.error === "conflict")
+      refused.failure.message = "Another account already uses that email.";
+    return refused;
+  }
   const parsed = MeResponse.safeParse(await res.json().catch(() => undefined));
   return parsed.success
     ? ({ ok: true, data: parsed.data } as const)

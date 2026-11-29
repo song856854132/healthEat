@@ -116,16 +116,23 @@ function AccountSection({ me }: { me: MeResponse }) {
 
 /**
  * The account's email (v2 UI design, artboard "9. Profile": the Account form; PUT /api/users/me,
- * T27). The username is never sent: it cannot change. The answer is the whole account, which also
- * updates the nav.
+ * T27). The username is never sent: it cannot change. The answer is the whole account, shown in
+ * place (`updateAccount`, not `setMe`: the session is the same, so another section's check stays).
  */
 function EmailForm({ username, email: initial }: { username: string; email: string }) {
   const [email, setEmail] = useState(initial);
+  // The session's email this field started from: when a session check brings a newer one (changed in
+  // another tab), an unedited field follows it, so a later Save never writes the old address back.
+  const [base, setBase] = useState(initial);
+  if (initial !== base) {
+    setBase(initial);
+    if (email === base) setEmail(initial);
+  }
   const [errors, setErrors] = useState<{ form?: string; email?: string }>({});
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const { recheck, setMe } = useAuth();
+  const { recheck, updateAccount: showAccount } = useAuth();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -147,11 +154,14 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
       }
       const result = await updateAccount(parsed.data);
       if (result.ok) {
-        setMe(result.data);
+        showAccount(result.data);
         setEmail(result.data.user.email);
         setSaved(true);
       } else if (result.failure.error === "conflict") {
         setErrors({ email: result.failure.message });
+      } else if (result.failure.error === "validation_error") {
+        // The only field there is: say so on it.
+        setErrors({ email: "Enter an email address, like name@example.com." });
       } else {
         setErrors({ form: result.failure.message });
       }
@@ -179,7 +189,7 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
             setEmail(e.target.value);
             setSaved(false);
           }}
-          hint="Used to sign you in and never shown to other people."
+          hint="Not shown on your public profile."
           error={errors.email}
         />
         <div className={styles.actions}>
@@ -383,7 +393,8 @@ function SharingForm({
  * "Delete account" with confirmation (design doc C5, R3-11): the typed username must match, else the
  * field says so (v2 UI design, change list: "Type hungju exactly to delete the account."); then
  * DELETE /api/users/me runs the T5 cascade and ends the session. The button stays enabled, so a
- * keyboard or screen reader user learns why nothing happened instead of meeting a dead control.
+ * keyboard or screen reader user learns why nothing happened instead of meeting a dead control: the
+ * message is announced as it appears, and focus goes to the field.
  */
 function DeleteSection({ username, onDeleted }: { username: string; onDeleted: () => void }) {
   const [open, setOpen] = useState(false);
@@ -392,7 +403,8 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const confirmed = typed.trim().toLowerCase() === username;
+  // Exactly as the message asks: no case folding or trimming.
+  const confirmed = typed === username;
   const { recheck } = useAuth();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -446,6 +458,7 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
               setMismatch(false);
             }}
             error={mismatch ? `Type ${username} exactly to delete the account.` : undefined}
+            alert
           />
           <div className={styles.actions}>
             <button
