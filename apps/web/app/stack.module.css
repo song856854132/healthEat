@@ -1,0 +1,42 @@
+/*
+ * Tables that become labelled lists on a phone (v2 UI design, change list: "Tables with .stack become
+ * labelled lists under 600px"; T38). Each row is one item; each cell shows its column's name from
+ * data-label, so nothing has to scroll sideways. The column headers stay in the page for screen
+ * readers. Doubled class selectors so these win over manage.module.css's .table rules (right-aligned
+ * numbers, nowrap headers) whichever stylesheet loads last.
+ */
+@media (max-width: 600px) {
+  .stack.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .stack.stack,
+  .stack.stack tbody,
+  .stack.stack tr {
+    display: block;
+    width: 100%;
+  }
+  .stack.stack tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .stack.stack tbody th,
+  .stack.stack td {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .stack.stack tbody th::before,
+  .stack.stack td::before {
+    content: attr(data-label);
+    font-weight: 600;
+  }
+}

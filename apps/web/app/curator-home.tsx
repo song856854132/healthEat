@@ -14,6 +14,7 @@ import {
 import { formatDay } from "./lib/home";
 import { LoadError, useLoad } from "./use-load";
 import styles from "./manage.module.css";
+import stack from "./stack.module.css";
 
 // Curator Home (T21; design doc, Pages table, Home row, and the Home wireframe's second screen):
 // dictionary health. The allergens with their synonym counts, any re-match left unfinished, recent
@@ -76,7 +77,7 @@ function Dictionary({ allergens }: { allergens: AllergenView[] }) {
           <p className={styles.muted}>The dictionary is empty.</p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={styles.table}>
+            <table className={`${styles.table} ${stack.stack}`}>
               <thead>
                 <tr>
                   <th scope="col">Allergen</th>
@@ -91,7 +92,7 @@ function Dictionary({ allergens }: { allergens: AllergenView[] }) {
               <tbody>
                 {allergens.map((a) => (
                   <tr key={a.id} data-testid="dictionary-row">
-                    <th scope="row">
+                    <th scope="row" data-label="Allergen">
                       <Link href={allergenHref(a.key)}>{a.displayName}</Link>
                       {a.source === "curator" ? (
                         <>
@@ -102,10 +103,14 @@ function Dictionary({ allergens }: { allergens: AllergenView[] }) {
                         </>
                       ) : null}
                     </th>
-                    <td>{TIER_LABELS[a.tier]}</td>
-                    <td className={styles.num}>{a.synonyms.length}</td>
-                    <td className={styles.phrases}>{preview(a.synonyms)}</td>
-                    <td>
+                    <td data-label="Tier">{TIER_LABELS[a.tier]}</td>
+                    <td data-label="Synonyms" className={styles.num}>
+                      {a.synonyms.length}
+                    </td>
+                    <td data-label="Ingredient text" className={styles.phrases}>
+                      {preview(a.synonyms)}
+                    </td>
+                    <td data-label="Re-match">
                       {a.rematchPending ? (
                         <RematchControl
                           id={a.id}

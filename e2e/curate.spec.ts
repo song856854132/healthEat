@@ -8,6 +8,7 @@ import {
   UnmatchedListResponse,
 } from "../packages/shared/src/index";
 import type { AllergenView } from "../packages/shared/src/index";
+import { expectStackedRow } from "./helpers";
 import { CURATOR_PROFILE, DICTIONARY, GLUTEN_ID, MILK_ID, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Curator Home and the dictionary pages, /curate/allergens and
@@ -89,6 +90,32 @@ test("Curator Home: dictionary health, an unfinished re-match to continue, your 
   await page.getByTestId("nav-dictionary").click();
   await expect(page).toHaveURL(/\/curate\/allergens$/, { timeout: 30_000 });
   await expect(page.getByTestId("allergen-row")).toHaveCount(2);
+});
+
+// v2 UI design (T38): on a phone the dictionary tables are labelled lists, with nothing to scroll
+// sideways, and an unfinished re-match keeps its Continue button in its row.
+test("on a phone, Curator Home and the dictionary list each allergen with its column names", async ({
+  page,
+}) => {
+  await asCurator(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("curator-home")).toBeVisible({ timeout: 30_000 });
+  const homeRow = page.getByTestId("dictionary-row").first();
+  await expectStackedRow(homeRow, ["Allergen", "Tier", "Synonyms", "Ingredient text", "Re-match"]);
+  await expect(homeRow.getByRole("button", { name: /Continue/ })).toBeVisible();
+
+  await page.goto("/curate/allergens");
+  await expect(page.getByTestId("allergen-row").first()).toBeVisible({ timeout: 30_000 });
+  await expectStackedRow(page.getByTestId("allergen-row").first(), [
+    "Allergen",
+    "Tier",
+    "Synonyms",
+    "Keywords",
+    "Excluded",
+    "Source",
+    "Re-match",
+  ]);
 });
 
 test("Add allergen: checked before sending, a taken key is refused, and the new entry opens", async ({

@@ -9,6 +9,7 @@ import { ROLE_LABELS, orderedRoles } from "./lib/roles";
 import type { Result } from "./lib/foods";
 import { LoadError, useLoad } from "./use-load";
 import styles from "./manage.module.css";
+import stack from "./stack.module.css";
 
 // Admin Home (T21; design doc, Pages table, Home row, and the Home wireframe's third screen): accounts.
 // How many accounts hold each role and how many are suspended (each a link into the filtered list), the
@@ -81,7 +82,7 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
           <p className={styles.muted}>No accounts yet.</p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={styles.table}>
+            <table className={`${styles.table} ${stack.stack}`}>
               <thead>
                 <tr>
                   <th scope="col">Username</th>
@@ -93,18 +94,18 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
               <tbody>
                 {users.users.map((u) => (
                   <tr key={u.username} data-testid="user-row">
-                    <th scope="row">
+                    <th scope="row" data-label="Username">
                       <Link href={userHref(u.username)}>{u.username}</Link>
                       {u.username === self ? <span className={styles.muted}> (you)</span> : null}
                     </th>
-                    <td>
+                    <td data-label="Roles">
                       {orderedRoles(u.roles).map((r) => (
                         <span key={r} className={styles.chip}>
                           {ROLE_LABELS[r]}
                         </span>
                       ))}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <span
                         className={`${styles.chip} ${u.status === "suspended" ? styles.chipWarn : ""}`}
                       >
@@ -116,7 +117,7 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
                         </span>
                       ) : null}
                     </td>
-                    <td>
+                    <td data-label="Joined">
                       <time dateTime={u.createdAt}>{formatDay(u.createdAt)}</time>
                     </td>
                   </tr>

@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { AdminUserDetail, AdminUserListResponse } from "../packages/shared/src/index";
 import type { AdminUserView, Role } from "../packages/shared/src/index";
 import { AdminProfileView } from "../packages/shared/src/index";
+import { expectStackedRow } from "./helpers";
 import { ADMIN_PROFILE, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Admin Home and the account pages, /admin/users and /admin/users/[username]
@@ -122,6 +123,42 @@ test("Admin Home: counts by role and status, the user table, and your changes", 
 
   await page.getByTestId("nav-users").click();
   await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 30_000 });
+});
+
+// v2 UI design (T38): on a phone the account tables are labelled lists, with nothing to scroll sideways.
+test("on a phone, Admin Home and Users list each account with its column names", async ({
+  page,
+}) => {
+  await asAdmin(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("admin-home")).toBeVisible({ timeout: 30_000 });
+  await expectStackedRow(page.getByTestId("user-row").first(), [
+    "Username",
+    "Roles",
+    "Status",
+    "Joined",
+  ]);
+
+  await page.goto("/admin/users");
+  await expect(page.getByTestId("user-row")).toHaveCount(3, { timeout: 30_000 });
+  await expectStackedRow(page.getByTestId("user-row").nth(2), [
+    "Username",
+    "Email",
+    "Roles",
+    "Status",
+    "Joined",
+  ]);
+
+  // On a wide screen it is a table again, with its column headers.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("columnheader", { name: "Email" })).toBeVisible();
+  expect(
+    await page
+      .getByTestId("user-row")
+      .first()
+      .evaluate((el) => getComputedStyle(el).display),
+  ).toBe("table-row");
 });
 
 test("Users: filters and the page live in the URL, and the API gets them", async ({ page }) => {

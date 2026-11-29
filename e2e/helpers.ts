@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 /**
  * A fresh throwaway account with a random password. The specs do not delete it (only
@@ -26,4 +28,32 @@ export async function holdsFor(check: () => Promise<void>, ms = 2_000): Promise<
     await check();
     await new Promise((r) => setTimeout(r, 50));
   } while (Date.now() < until);
+}
+
+/**
+ * T38: at phone width a stacked table (stack.module.css) shows each row as a labelled list. Checks the
+ * row's cells name their columns in order (`labels`), the column headers are out of sight but still
+ * in the page, and nothing scrolls sideways.
+ */
+export async function expectStackedRow(row: Locator, labels: string[]): Promise<void> {
+  const cells = row.locator(":scope > th, :scope > td");
+  await expect(cells).toHaveCount(labels.length);
+  const shown = await cells.evaluateAll((els) =>
+    els.map((el) => ({
+      label: el.getAttribute("data-label"),
+      drawn: !["none", "normal"].includes(getComputedStyle(el, "::before").content),
+      display: getComputedStyle(el).display,
+    })),
+  );
+  expect(shown).toEqual(labels.map((label) => ({ label, drawn: true, display: "grid" })));
+  expect(await row.evaluate((el) => getComputedStyle(el).display)).toBe("block");
+  const table = row.locator("xpath=ancestor::table[1]");
+  const head = table.locator("thead");
+  await expect(head).toBeAttached();
+  expect(await head.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  const overflow = await row
+    .page()
+    .evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 }
