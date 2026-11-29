@@ -26,27 +26,51 @@ import { makeAccount } from "./helpers";
 // spec skips locally and says so. Against a deployment (CI sets BASE_URL to the preview, which has
 // USDA_API_KEY) an unavailable USDA fails it.
 
-/** Skips on the local stack when USDA answers 503; a deployment must have it. */
-function skipIfUsdaDown(status: number) {
+/** True only for the API's own "USDA is down" answer (503 usda_unavailable), never another failure. */
+async function usdaDown(res: { status(): number; json(): Promise<unknown> }): Promise<boolean> {
+  if (res.status() !== 503) return false;
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return body.error === "usda_unavailable";
+}
+
+/** Skips on the local stack when USDA is down; a deployment must have it, and any other error fails. */
+function skipIfUsdaDown(down: boolean) {
   test.skip(
-    status === 503 && !process.env.BASE_URL,
+    down && !process.env.BASE_URL,
     "USDA unavailable on the local stack (DEMO_KEY quota spent); run against a preview",
   );
 }
 
+/**
+ * A time zone where it is between 03:00 and 20:59 now, so a run (at most 3 minutes) never crosses
+ * the member's midnight and every log lands on one "today".
+ */
+function midDayZone(): string {
+  const zones = ["UTC", "Asia/Tokyo", "America/Los_Angeles", "Europe/Berlin", "Asia/Kolkata"];
+  const hour = (timeZone: string) =>
+    Number(
+      new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).format(
+        new Date(),
+      ),
+    );
+  return zones.find((z) => hour(z) >= 3 && hour(z) <= 20) ?? "UTC";
+}
+
 /** A Branded dark chocolate whose ingredient list carries soy lecithin, found through the real search. */
 async function findSoyChocolate(request: APIRequestContext): Promise<FoodSummary> {
-  for (const page of [1, 2]) {
+  for (const page of [1, 2, 3]) {
     const res = await request.get(
       `/api/foods/search?q=${encodeURIComponent("dark chocolate soy lecithin")}&dataType=Branded&page=${page}`,
     );
-    skipIfUsdaDown(res.status());
+    skipIfUsdaDown(await usdaDown(res));
     expect(res.status(), await res.text()).toBe(200);
     const { foods } = FoodSearchResponse.parse(await res.json());
-    const hit = foods.find((f) => /soy\s+lecithin/i.test(f.ingredientsText ?? ""));
+    const hit = foods.find(
+      (f) => /chocolate/i.test(f.description) && /soy\s+lecithin/i.test(f.ingredientsText ?? ""),
+    );
     if (hit) return hit;
   }
-  throw new Error("no Branded dark chocolate with soy lecithin in two pages of USDA results");
+  throw new Error("no Branded dark chocolate with soy lecithin in three pages of USDA results");
 }
 
 async function summary(request: APIRequestContext) {
@@ -55,24 +79,24 @@ async function summary(request: APIRequestContext) {
   return SummaryResponse.parse(await res.json());
 }
 
-/** Opens a food's Details and logs its starting portion; returns once the log is confirmed. */
-async function logFromDetails(page: Page, fdcId: number) {
-  await page.goto(`/food/${fdcId}`);
-  await expect(page.getByTestId("food-title").or(page.getByTestId("food-error"))).toBeVisible({
-    timeout: 30_000,
-  });
-  const failed = page.getByTestId("food-error");
-  if (await failed.isVisible()) skipIfUsdaDown(503);
-  await expect(page.getByTestId("food-title")).toBeVisible();
+/** Runs `go` (a navigation or a click) and waits for that food's Details to load. */
+async function openDetails(page: Page, fdcId: number, go: () => Promise<unknown>) {
+  const answer = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/api/foods/${fdcId}` && r.request().method() === "GET",
+  );
+  await go();
+  skipIfUsdaDown(await usdaDown(await answer));
+  await expect(page.getByTestId("food-title")).toBeVisible({ timeout: 30_000 });
+}
+
+/** Logs the open Details page's starting portion; returns once the log is confirmed. */
+async function logHere(page: Page) {
+  const answer = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/users/me/logs" && r.request().method() === "POST",
+  );
   await page.locator("#log").getByRole("button").click();
-  await expect(page.getByTestId("log-done").or(page.getByTestId("log-error"))).toBeVisible({
-    timeout: 30_000,
-  });
-  const error = page.getByTestId("log-error");
-  if (await error.isVisible()) {
-    skipIfUsdaDown((await error.textContent())?.includes("USDA") ? 503 : 0);
-  }
-  await expect(page.getByTestId("log-done")).toBeVisible();
+  skipIfUsdaDown(await usdaDown(await answer));
+  await expect(page.getByTestId("log-done")).toBeVisible({ timeout: 30_000 });
 }
 
 test("the coaching loop: a soy hard alert from soy lecithin, then close the gap fills the low band", async ({
@@ -81,7 +105,9 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   test.setTimeout(180_000);
 
   // A member with body details (so targets and the calorie meter are personal) who avoids soy.
-  const reg = await page.request.post("/api/auth/register", { data: makeAccount("cl") });
+  const reg = await page.request.post("/api/auth/register", {
+    data: { ...makeAccount("cl"), timezone: midDayZone() },
+  });
   expect(reg.status(), await reg.text()).toBe(201);
   const body = await page.request.put("/api/users/me/profiles/member", {
     data: { sex: "female", birthYear: 1995, heightCm: 165, weightKg: 60, activityLevel: "light" },
@@ -105,10 +131,9 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
 
   // Details: the matcher finds soy in the ingredient list, and logging it raises the hard alert.
   const chocolate = await findSoyChocolate(page.request);
-  await page.goto(`/food/${chocolate.fdcId}`);
-  await expect(page.getByTestId("food-title")).toBeVisible({ timeout: 30_000 });
+  await openDetails(page, chocolate.fdcId, () => page.goto(`/food/${chocolate.fdcId}`));
   await expect(page.getByTestId("allergens")).toContainText("Soy");
-  await logFromDetails(page, chocolate.fdcId);
+  await logHere(page);
   await expect(page.getByTestId("log-alert")).toContainText("Contains Soy");
 
   // Home: today's alert strip names the food, today is logged, and the meter is on.
@@ -136,18 +161,21 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   const href = (await suggestion.getAttribute("href")) ?? "";
   const gapFdcId = Number(href.replace("/food/", ""));
   expect(gapFdcId).toBeGreaterThan(0);
+  const gapFood = ((await suggestion.textContent()) ?? "").trim();
+  expect(gapFood.length).toBeGreaterThan(0);
 
   // Logging the suggestion raises that band's daily intake, and logs no soy alert.
-  await suggestion.click();
+  await openDetails(page, gapFdcId, () => suggestion.click());
   await expect(page).toHaveURL(new RegExp(`/food/${gapFdcId}$`));
-  await logFromDetails(page, gapFdcId);
+  await logHere(page);
   await expect(page.getByTestId("log-alert")).toHaveCount(0);
   const after = await summary(page.request);
   const was = before.bands.find((b) => b.key === gapBand.key)!;
   const now = after.bands.find((b) => b.key === gapBand.key)!;
   expect(now.intakePerDay ?? 0).toBeGreaterThan(was.intakePerDay ?? 0);
   expect(now.coverage ?? 0).toBeGreaterThan(was.coverage ?? 0);
-  // Still one logged day: both entries are today's.
+  // Still one logged day: both entries are today's (the member's zone is mid-day, see midDayZone).
+  expect(after.today).toBe(before.today);
   expect(after.loggedDays).toBe(1);
 
   // Today's log lists both entries.
@@ -155,4 +183,5 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   await expect(page.getByText(chocolate.description, { exact: false }).first()).toBeVisible({
     timeout: 30_000,
   });
+  await expect(page.getByText(gapFood, { exact: false }).first()).toBeVisible();
 });
