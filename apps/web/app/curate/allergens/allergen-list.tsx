@@ -21,7 +21,7 @@ export function AllergenList() {
 function Dictionary() {
   const [dictionary, retry] = useLoad(listAllergens);
   return (
-    <main className={`${styles.wide} ${styles.view}`}>
+    <main className={`wide-page ${styles.view}`}>
       <h1>Allergen dictionary</h1>
       <p className="lede">
         Each entry’s synonyms are matched against the ingredient text of USDA foods, and its

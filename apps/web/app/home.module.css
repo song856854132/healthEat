@@ -2,12 +2,10 @@
    healtheat.css, its "NEW" blocks, scoped here). Colours come from the tokens in globals.css (--ink,
    --paper, --line, --danger); nothing is told apart by hue alone. */
 
-/* Visitor and Member Home use the 720px column of globals.css; Curator and Admin Home keep 880px. */
+/* Visitor and Member Home use the 720px column of globals.css; Curator and Admin Home are wide pages
+   (globals.css, .wide-page). */
 .main {
   display: block;
-}
-.wide {
-  max-width: 880px;
 }
 /* The root of both Home views; it scopes the element selectors below (CSS modules need a class). */
 .home {

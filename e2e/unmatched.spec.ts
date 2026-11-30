@@ -124,9 +124,11 @@ test("Curator Home links to the queue; the queue lists phrases, most foods first
 }) => {
   const { gets } = await asCurator(page, { lists: { new: { tokens: NEW } } });
   await page.goto("/");
-  const tile = page.getByTestId("tile-unmatched");
-  await expect(tile).toContainText("3 ingredient phrases matched no synonym", { timeout: 30_000 });
-  await tile.getByTestId("unmatched-link").click();
+  await expect(page.getByTestId("unmatched-count")).toContainText(
+    "3 ingredient phrases matched no synonym",
+    { timeout: 30_000 },
+  );
+  await page.getByTestId("curator-unmatched").getByTestId("unmatched-link").click();
   await expect(page).toHaveURL(/\/curate\/unmatched$/);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Unmatched ingredients");

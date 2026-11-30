@@ -58,9 +58,17 @@ test("Curator Home: dictionary health, an unfinished re-match to continue, your 
   await page.goto("/");
   const home = page.getByTestId("curator-home");
   await expect(home).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page.getByTestId("curator-dictionary").getByRole("heading", { level: 2 }),
-  ).toHaveText("Allergen dictionary (2 allergens · 5 synonyms)");
+  // v2 UI design (T40): h1 "Dictionary", then Health, Unmatched ingredients, Edited by Curators and
+  // Your work, in that order.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dictionary");
+  await expect(home.getByRole("heading", { level: 2 })).toHaveText([
+    "Health",
+    "Unmatched ingredients",
+    "Edited by Curators",
+    "Your work",
+  ]);
+  await expect(page.getByTestId("count-allergens")).toHaveText("Allergens 2");
+  await expect(page.getByTestId("count-synonyms")).toHaveText("Synonyms 5");
   const rows = page.getByTestId("dictionary-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("Sensitivity");
@@ -71,17 +79,31 @@ test("Curator Home: dictionary health, an unfinished re-match to continue, your 
   );
   await expect(rows.nth(1)).toContainText("edited");
   await expect(page.getByTestId("curator-edits")).toContainText("Milk");
-  await expect(page.getByTestId("tile-edits")).toContainText("3 dictionary edits by you");
-  await expect(page.getByTestId("tile-unmatched")).toContainText("12");
+  await expect(page.getByTestId("your-edits")).toContainText("3 dictionary edits by you");
+  await expect(page.getByTestId("unmatched-count")).toHaveText(
+    "12 ingredient phrases matched no synonym and wait for review.",
+  );
+  await expect(page.getByTestId("unmatched-link")).toHaveText("Review unmatched ingredients");
+  await expect(page.getByRole("link", { name: "Open the allergen list" })).toHaveAttribute(
+    "href",
+    "/curate/allergens",
+  );
+
+  // Only the unfinished entry is listed under "Re-match left unfinished", with its Continue.
+  const unfinished = page.getByTestId("rematch-row");
+  await expect(unfinished).toHaveCount(1);
+  await expect(unfinished).toContainText("Gluten: Re-match unfinished");
   await expect(page.getByTestId("rematch-summary")).toContainText("1 re-match is unfinished");
 
-  // Continue re-match: 202 with foods left, then 200 done, which reloads the dictionary.
+  // Continue re-match: 202 with foods left, then 200 done.
   const resume = page.getByRole("button", { name: "Continue re-match for Gluten" });
   await resume.click();
-  await expect(rows.nth(0)).toContainText("410 foods left to re-match");
+  await expect(unfinished).toContainText("410 foods left to re-match");
   await resume.click();
-  await expect(page.getByTestId("rematch-summary")).toContainText("No re-match in progress");
-  await expect(rows.nth(0)).toContainText("done");
+  await expect(page.getByTestId("rematch-summary")).toHaveText(
+    "Every cached food is matched against the current dictionary.",
+  );
+  await expect(unfinished).toContainText("Gluten: Re-match done");
   expect(rematches).toEqual([
     `/api/curate/allergens/${GLUTEN_ID}/rematch`,
     `/api/curate/allergens/${GLUTEN_ID}/rematch`,
@@ -92,8 +114,42 @@ test("Curator Home: dictionary health, an unfinished re-match to continue, your 
   await expect(page.getByTestId("allergen-row")).toHaveCount(2);
 });
 
+test("Curator Home: with two re-matches unfinished, one runs at a time and the other says what it waits for", async ({
+  page,
+}) => {
+  const dictionary = structuredClone(DICTIONARY);
+  dictionary.allergens[1].rematchPending = true;
+  await asCurator(page, dictionary);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/curate/allergens/*/rematch", async (route) => {
+    await held;
+    return route.fulfill({
+      json: RematchProgress.parse({ done: true, processed: 9, remaining: 0 }),
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("rematch-row")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByTestId("rematch-summary")).toContainText("2 re-matches are unfinished");
+  await expect(page.getByTestId("rematch-waits")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Continue re-match for Gluten" }).click();
+  const milk = page.getByTestId("rematch-row").nth(1);
+  await expect(milk.getByRole("button", { name: "Continue re-match for Milk" })).toBeDisabled();
+  await expect(milk.getByTestId("rematch-waits")).toHaveText(
+    "Waits until the Gluten re-match finishes.",
+  );
+
+  release();
+  await expect(page.getByTestId("rematch-row").nth(0)).toContainText("Re-match done");
+  await expect(page.getByTestId("rematch-waits")).toHaveCount(0);
+  await expect(milk.getByRole("button", { name: "Continue re-match for Milk" })).toBeEnabled();
+  await expect(page.getByTestId("rematch-summary")).toContainText("1 re-match is unfinished");
+});
+
 // v2 UI design (T38): on a phone the dictionary tables are labelled lists, with nothing to scroll
-// sideways, and an unfinished re-match keeps its Continue button in its row.
+// sideways. On Curator Home the re-match column moved to "Re-match left unfinished" (T40).
 test("on a phone, Curator Home and the dictionary list each allergen with its column names", async ({
   page,
 }) => {
@@ -102,8 +158,10 @@ test("on a phone, Curator Home and the dictionary list each allergen with its co
   await page.goto("/");
   await expect(page.getByTestId("curator-home")).toBeVisible({ timeout: 30_000 });
   const homeRow = page.getByTestId("dictionary-row").first();
-  await expectStackedRow(homeRow, ["Allergen", "Tier", "Synonyms", "Ingredient text", "Re-match"]);
-  await expect(homeRow.getByRole("button", { name: /Continue/ })).toBeVisible();
+  await expectStackedRow(homeRow, ["Allergen", "Tier", "Synonyms", "Ingredient text"]);
+  await expect(
+    page.getByTestId("rematch-row").getByRole("button", { name: /Continue/ }),
+  ).toBeVisible();
 
   await page.goto("/curate/allergens");
   await expect(page.getByTestId("allergen-row").first()).toBeVisible({ timeout: 30_000 });

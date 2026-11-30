@@ -55,20 +55,10 @@ export function HomeView({ children }: { children?: ReactNode }) {
     const role = me?.user.activeRole;
     if (me && role === "curator" && me.user.roles.includes("curator")) {
       wide = true;
-      view = (
-        <>
-          <h1>{APP_NAME}</h1>
-          <CuratorHome />
-        </>
-      );
+      view = <CuratorHome />;
     } else if (me && role === "admin" && me.user.roles.includes("admin")) {
       wide = true;
-      view = (
-        <>
-          <h1>{APP_NAME}</h1>
-          <AdminHome me={me} />
-        </>
-      );
+      view = <AdminHome me={me} />;
     } else if (me?.user.roles.includes("member")) {
       view = <MemberHome />;
     } else {
@@ -76,7 +66,7 @@ export function HomeView({ children }: { children?: ReactNode }) {
     }
   }
   return (
-    <main className={wide ? `${styles.main} ${styles.wide}` : styles.main}>
+    <main className={wide ? `${styles.main} wide-page` : styles.main}>
       {view}
       {children}
     </main>

@@ -73,7 +73,7 @@ function Queue({ query }: { query: UnmatchedPageQuery }) {
     retry();
   };
   return (
-    <main className={`${styles.wide} ${styles.view}`}>
+    <main className={`wide-page ${styles.view}`}>
       <h1>Unmatched ingredients</h1>
       <p className="lede">
         Ingredient phrases from cached USDA foods that matched no allergen synonym, the phrases in

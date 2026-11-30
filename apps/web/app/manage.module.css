@@ -1,10 +1,7 @@
 /* Curator and Admin pages and Homes (T21). Colours come from the tokens in globals.css (--ink, --paper,
    --line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
 
-/* The same width as the other wide views (home.module.css, foods.module.css). */
-.wide {
-  max-width: 880px;
-}
+/* The pages' width is the global .wide-page (globals.css), which also widens the header and footer. */
 /* The root of each view; it scopes the element selectors below (CSS modules need a class). */
 .view {
   display: block;
@@ -12,6 +9,26 @@
 .view section h2 {
   font-size: 1.15rem;
   margin: 0 0 8px;
+}
+.view section h3 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+
+/* Curator Home's "Re-match left unfinished" (T40): one entry a line, its Continue beside it. */
+.rematchList {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.rematchList li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.waits {
+  display: block;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 
 .status {

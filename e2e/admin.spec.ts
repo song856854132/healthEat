@@ -98,10 +98,12 @@ test("Admin Home: counts by role and status, the user table, and your changes", 
   await asAdmin(page);
   await page.goto("/");
   await expect(page.getByTestId("admin-home")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("count-accounts")).toContainText("3");
-  await expect(page.getByTestId("count-curators")).toContainText("1");
-  await expect(page.getByTestId("count-admins")).toContainText("1");
-  await expect(page.getByTestId("count-suspended")).toContainText("1");
+  // v2 UI design (T40): h1 "Accounts", and each count reads label first.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Accounts");
+  await expect(page.getByTestId("count-accounts")).toHaveText("Accounts 3");
+  await expect(page.getByTestId("count-curators")).toHaveText("Curators 1");
+  await expect(page.getByTestId("count-admins")).toHaveText("Admins 1");
+  await expect(page.getByTestId("count-suspended")).toHaveText("Suspended 1");
   await expect(page.getByTestId("count-curators").getByRole("link")).toHaveAttribute(
     "href",
     "/admin/users?role=curator",
@@ -119,7 +121,7 @@ test("Admin Home: counts by role and status, the user table, and your changes", 
   await expect(rows.nth(2)).toContainText("deletion pending");
   await expect(page.getByTestId("admin-grants")).toContainText("4 account changes");
   // Account fields only: no logs, no dictionary.
-  await expect(page.getByTestId("admin-home")).not.toContainText("Allergen dictionary");
+  await expect(page.getByTestId("admin-home")).not.toContainText("Allergen");
 
   await page.getByTestId("nav-users").click();
   await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 30_000 });

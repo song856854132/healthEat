@@ -251,3 +251,13 @@ button[aria-busy="true"] {
   gap: 8px 16px;
   font-size: 0.9rem;
 }
+/* Wide pages (v2 UI design, change list: "Wide pages"; T40): Curator Home, the allergen list, the
+   unmatched queue, Admin Home and Users put their tables in a 960px column, and the header, privacy
+   notice and footer widen with it so every left edge lines up. A page opts in with .wide-page on its
+   <main>; the layout is shared, so the chrome follows with :has() rather than a class on <body>. */
+main.wide-page {
+  max-width: 960px;
+}
+body:has(main.wide-page) :is(.site-nav, .privacy-banner-inner, .site-footer-inner) {
+  max-width: 960px;
+}
