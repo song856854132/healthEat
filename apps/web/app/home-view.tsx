@@ -328,7 +328,11 @@ function CalorieMeter({ meter, loggedToday }: { meter: Meter; loggedToday: boole
       <div
         className={styles.meter}
         role="img"
-        aria-label={`About ${kcal(meter.kcal)} kcal so far, ${METER_WORDS[meter.status]} your band of ${band}`}
+        aria-label={
+          loggedToday
+            ? `About ${kcal(meter.kcal)} kcal so far, ${METER_WORDS[meter.status]} your band of ${band}`
+            : `Nothing logged today yet; your band is ${band}`
+        }
       >
         <span
           className={styles.meterBand}

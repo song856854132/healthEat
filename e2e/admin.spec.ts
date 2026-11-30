@@ -164,6 +164,12 @@ test("on a phone, Admin Home and Users list each account with its column names",
       .first()
       .evaluate((el) => getComputedStyle(el).display),
   ).toBe("table-row");
+  // Just above the phone layout the Email column keeps its 160px floor, so an address does not
+  // break letter by letter.
+  await page.setViewportSize({ width: 640, height: 800 });
+  const email = page.getByTestId("user-row").first().locator("td[data-label='Email'] span");
+  expect((await email.boundingBox())!.width).toBeGreaterThanOrEqual(160);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByRole("columnheader", { name: "Joined" })).toBeVisible({
     timeout: 30_000,

@@ -510,6 +510,10 @@ test("the calorie meter goes by whether today was logged, not by its total, and 
     "Nothing logged today yet. Your band is 1,900 to 2,300 kcal, set by you.",
     { timeout: 30_000 },
   );
+  // The meter's name says the same, not "0 kcal so far".
+  await expect(meter).toHaveAccessibleName(
+    "Nothing logged today yet; your band is 1,900 to 2,300 kcal",
+  );
 });
 
 test("Member Home offers Try again when the summary fails", async ({ page }) => {

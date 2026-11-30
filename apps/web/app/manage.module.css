@@ -79,7 +79,10 @@
 .table button {
   margin: 0;
 }
+/* On a span inside the cell (the stacked label must not take its fade); inline-block so the
+   min-width still holds the column open on a wide screen. */
 .phrases {
+  display: inline-block;
   font-size: 0.85rem;
   opacity: 0.85;
   overflow-wrap: anywhere;
