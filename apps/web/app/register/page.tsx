@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PASSWORD_MIN_LENGTH, RegisterInput } from "@healtheat/shared";
 import { Field } from "../field";
-import { browserTimeZone, firstPerField, knownTimeZones } from "../lib/form";
+import { FALLBACK_TIME_ZONE, browserTimeZone, firstPerField, knownTimeZones } from "../lib/form";
 import { FormAlert, useAuthForm } from "../use-auth-form";
 import type { Validate } from "../use-auth-form";
 
@@ -14,8 +14,9 @@ import type { Validate } from "../use-auth-form";
 
 const FIELDS = ["username", "email", "password", "timezone"] as const;
 
-/** Shown when a zone is refused, by this browser or by the API (their zone lists can differ). */
+/** Shown when this browser does not know the zone typed in. */
 const UNKNOWN_ZONE = "healthEat does not know this time zone. Pick one from the suggestions.";
+const NO_ZONE = "Enter a time zone.";
 
 const validate: Validate = (data) => {
   const parsed = RegisterInput.safeParse({
@@ -27,7 +28,7 @@ const validate: Validate = (data) => {
   if (parsed.success) return { ok: true, body: parsed.data };
   const fields = firstPerField(
     parsed.error.flatten((i) => {
-      if (i.path[0] === "timezone") return UNKNOWN_ZONE;
+      if (i.path[0] === "timezone") return i.code === "too_small" ? NO_ZONE : UNKNOWN_ZONE;
       if (i.path[0] === "email") return "Enter a valid email address.";
       if (i.path[0] === "password")
         return i.code === "too_big"
@@ -41,18 +42,49 @@ const validate: Validate = (data) => {
 
 export default function RegisterPage() {
   const { errors, pending, onSubmit } = useAuthForm("/api/auth/register", FIELDS, validate);
-  // Read once on the client; the page renders in the browser ("use client"), so there is no server
-  // value to disagree with.
-  const [zones] = useState(knownTimeZones);
-  const [zone] = useState(browserTimeZone);
-  // The API's wording for a zone its runtime does not know is for developers; say it for people.
-  const zoneError = errors.fields.timezone ? UNKNOWN_ZONE : undefined;
+  // The browser's zone and zone list are read after mounting: the page is also rendered on the
+  // server, whose zone (UTC on Vercel) and ICU list differ, and the first client render must match it.
+  const [zones, setZones] = useState<string[]>([]);
+  const [zone, setZone] = useState("");
+  // The zone the last submit sent, to name it if the API refuses it.
+  const [sent, setSent] = useState("");
+  useEffect(() => {
+    const here = browserTimeZone();
+    // Intl's list leaves out "UTC" and legacy aliases a browser may report, so add the prefill and
+    // the fallback, or a prefilled "UTC" would match no suggestion at all.
+    const known = knownTimeZones();
+    setZones([...new Set([here, FALLBACK_TIME_ZONE, ...known])]);
+    setZone((z) => z || here);
+  }, []);
+
+  // A zone this browser knows but the API's runtime does not: the suggestions would offer it again,
+  // so fill in UTC, which the API always accepts, and say so. Client messages are the page's own.
+  const apiError = errors.fields.timezone;
+  const fromApi = apiError !== undefined && apiError !== UNKNOWN_ZONE && apiError !== NO_ZONE;
+  useEffect(() => {
+    if (fromApi) setZone(FALLBACK_TIME_ZONE);
+  }, [fromApi, apiError]);
+  const zoneError = !apiError
+    ? undefined
+    : !fromApi
+      ? apiError
+      : sent && sent !== FALLBACK_TIME_ZONE
+        ? `healthEat does not know ${sent}. UTC is filled in instead: press Register to use it, and change it on your profile later.`
+        : UNKNOWN_ZONE;
 
   return (
     <main>
       <h1>Register</h1>
       {/* method="post": a submit before hydration must not put the password in the URL. */}
-      <form className="auth-form" method="post" onSubmit={onSubmit} noValidate>
+      <form
+        className="auth-form"
+        method="post"
+        onSubmit={(e) => {
+          setSent(zone.trim());
+          void onSubmit(e);
+        }}
+        noValidate
+      >
         <FormAlert message={errors.form} />
         <Field
           name="username"
@@ -85,7 +117,8 @@ export default function RegisterPage() {
           name="timezone"
           label="Time zone"
           list={zones.length ? "timezone-options" : undefined}
-          defaultValue={zone}
+          value={zone}
+          onChange={(e) => setZone(e.target.value)}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

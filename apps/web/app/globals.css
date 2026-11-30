@@ -253,8 +253,8 @@ button,
   border-color: var(--danger);
 }
 
-/* Keyboard focus: a 2px ink outline, 2px out, on every control. Only for keyboard focus
-   (:focus-visible), so a mouse click draws nothing. */
+/* Focus: a 2px ink outline, 2px out, on every control. :focus-visible leaves it off a button or link
+   clicked with the mouse; text fields, selects and text areas show it on a click too, as browsers do. */
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
