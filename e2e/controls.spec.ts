@@ -35,7 +35,7 @@ test("inputs and buttons have the darker control border; section outlines keep t
   // A plain button (the privacy notice's) takes the control border; the page's one primary button
   // keeps its filled ink look.
   expect(await style(page.getByRole("button", { name: "Got it" }), "borderTopColor")).toBe(control);
-  expect(await style(page.getByRole("button", { name: "Create account" }), "borderTopColor")).toBe(
+  expect(await style(page.getByRole("button", { name: "Register" }), "borderTopColor")).toBe(
     await cssVar(page, "--ink"),
   );
   // The header's rule (its bottom border) keeps the light line.
@@ -43,7 +43,7 @@ test("inputs and buttons have the darker control border; section outlines keep t
 
   // An invalid field still shows its danger border.
   await page.getByLabel("Username").fill("No Spaces!");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByLabel("Username")).toHaveAttribute("aria-invalid", "true");
   expect(await style(page.getByLabel("Username"), "borderTopColor")).toBe(
     await cssVar(page, "--danger"),

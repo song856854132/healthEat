@@ -14,13 +14,13 @@ test("register, see the nav, log out and log back in through the pages", async (
   baseURL,
 }) => {
   await page.goto("/register");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
 
   // Client-side validation stops a bad form before it reaches the API.
   await page.getByLabel("Username").fill("No Spaces!");
   await page.getByLabel("Email").fill("not-an-email");
   await page.getByLabel("Password").fill("short");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
   await expect(page.locator("#field-username-error")).toContainText("lowercase letters");
   await expect(page.locator("#field-email-error")).toHaveText("Enter a valid email address.");
   await expect(page.locator("#field-password-error")).toContainText("at least 10 characters");
@@ -29,7 +29,7 @@ test("register, see the nav, log out and log back in through the pages", async (
   await page.getByLabel("Username").fill(account.username);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
 
   await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
   await expect(page.getByTestId("nav-username")).toHaveText(account.username);
@@ -50,7 +50,7 @@ test("register, see the nav, log out and log back in through the pages", async (
     await other.getByLabel("Username").fill(account.username);
     await other.getByLabel("Email").fill(`dup_${account.email}`);
     await other.getByLabel("Password").fill(account.password);
-    await other.getByRole("button", { name: "Create account" }).click();
+    await other.getByRole("button", { name: "Register" }).click();
     await expect(other.locator("#field-username-error")).toHaveText("That username is taken.", {
       timeout: 30_000,
     });
@@ -232,11 +232,13 @@ test("a 2xx login answer that is not an account shows an error instead of crashi
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
 });
 
-test.describe("browser time zone", () => {
-  // Headless Chromium reports UTC by default; the fallback only shows from another zone.
+test.describe("time zone", () => {
+  // Headless Chromium reports UTC by default; set another zone so the prefill is visible.
   test.use({ timezoneId: "America/New_York" });
 
-  test("a time zone the API rejects falls back to UTC instead of blocking registration", async ({
+  // v2 UI design (T41): the time zone is a field, filled in with the browser's zone; a zone that this
+  // browser or the API does not know is refused on the field, and nothing falls back to UTC unseen.
+  test("Register fills in the browser's time zone, refuses an unknown one on the field, and sends the one chosen", async ({
     page,
   }) => {
     const acct = makeAccount("tz");
@@ -246,7 +248,7 @@ test.describe("browser time zone", () => {
       sent.push((route.request().postDataJSON() as { timezone: string }).timezone);
       if (!first) return route.continue();
       first = false;
-      // What the API answers when its ICU does not know a zone the browser reported.
+      // What the API answers when its runtime does not know a zone the browser offered.
       return route.fulfill({
         status: 400,
         json: {
@@ -256,13 +258,51 @@ test.describe("browser time zone", () => {
       });
     });
     await page.goto("/register");
+    const zone = page.getByLabel("Time zone");
+    await expect(zone).toHaveValue("America/New_York", { timeout: 30_000 });
+    await expect(zone).toHaveAccessibleDescription("Your day starts at midnight here.");
     await page.getByLabel("Username").fill(acct.username);
     await page.getByLabel("Email").fill(acct.email);
     await page.getByLabel("Password").fill(acct.password);
-    await page.getByRole("button", { name: "Create account" }).click();
+
+    // Not a zone at all: refused before any request.
+    await zone.fill("Mars/Olympus");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(page.locator("#field-timezone-error")).toHaveText(
+      "healthEat does not know this time zone. Pick one from the suggestions.",
+    );
+    await expect(zone).toHaveAttribute("aria-invalid", "true");
+    expect(sent).toEqual([]);
+
+    // The browser's zone, refused by the API: said on the field, and no quiet retry with UTC.
+    await zone.fill("America/New_York");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(page.locator("#field-timezone-error")).toHaveText(
+      "healthEat does not know this time zone. Pick one from the suggestions.",
+      { timeout: 30_000 },
+    );
+    expect(sent).toEqual(["America/New_York"]);
+    await expect(page.getByTestId("nav-username")).toHaveCount(0);
+
+    // Another zone goes through, and the account keeps it.
+    await zone.fill("Europe/London");
+    await page.getByRole("button", { name: "Register" }).click();
     await expect(page.getByTestId("nav-username")).toHaveText(acct.username, { timeout: 30_000 });
-    expect(sent).toEqual(["America/New_York", "UTC"]);
+    expect(sent).toEqual(["America/New_York", "Europe/London"]);
+    const profile = await page.request.get("/api/users/me/profiles/member");
+    expect(((await profile.json()) as { timezone: string }).timezone).toBe("Europe/London");
   });
+});
+
+test("Log in and Register link to each other in the design's words", async ({ page }) => {
+  await page.goto("/login");
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: "Register" }).click();
+  await expect(page).toHaveURL(/\/register$/, { timeout: 30_000 });
+  await expect(main.locator(".form-footer")).toHaveText("Already registered? Log in");
+  await main.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login$/, { timeout: 30_000 });
+  await expect(main.locator(".form-footer")).toHaveText("No account yet? Register");
 });
 
 test("Enter during the redirect after registering sends no second registration", async ({
