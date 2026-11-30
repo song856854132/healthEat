@@ -30,7 +30,9 @@ import styles from "./day-log.module.css";
 // Log by photo (T13; design doc, Photo pipeline): the member picks or takes a photo, the browser makes
 // it small, POST /api/vision/meal proposes foods and grams, and the member confirms each one against a
 // USDA food before it is logged. Only confirmed items are logged, as photo estimates at the analysis's
-// confidence; the photo itself is never stored.
+// confidence; the photo itself is never stored. The prepared photo is shown first and sent only on
+// "Send photo" (T45, the v2 UI design's proposed preview step): a wrong pick, common on a phone, then
+// costs nothing, where it used to spend one of the day's analyses and leave the device.
 
 /** The browser's own limit while the photo is analysed; the server gives up at 60 s. */
 const CLIENT_TIMEOUT_MS = 90_000;
@@ -65,6 +67,8 @@ type Item = {
 type Phase =
   | { kind: "idle"; note?: string }
   | { kind: "preparing" }
+  /** The photo as it would be sent (made small already), waiting for "Send photo". */
+  | { kind: "preview"; photo: VisionMealInput }
   | { kind: "analysing" }
   /** `photo`: the prepared photo, kept for Try again; null when the photo itself was the problem. */
   | { kind: "error"; problem: PhotoProblem; photo: VisionMealInput | null }
@@ -285,7 +289,9 @@ export function PhotoConfirm({
       return;
     }
     if (preparing.signal.aborted) return;
-    await analyse(input);
+    if (analysis.current === preparing) analysis.current = null;
+    // Nothing is sent until the member presses Send photo.
+    setPhase({ kind: "preview", photo: input });
   }
 
   function cancel() {
@@ -423,11 +429,36 @@ export function PhotoConfirm({
         </button>
       </div>
 
+      {phase.kind === "preview" ? (
+        <figure className={styles.photoPreview} data-testid="photo-preview">
+          {/* A data: URL of the photo already made small: a plain img, as next/image has nothing to
+              optimise here. The photo stays in this tab until Send photo. */}
+          <img
+            src={`data:${phase.photo.mediaType};base64,${phase.photo.image}`}
+            alt="The photo you chose"
+          />
+          <figcaption className="hint">
+            Nothing has been sent yet. Send it to get suggested foods, or choose another.
+          </figcaption>
+        </figure>
+      ) : null}
+
       {/* After today's limit, or with photo logging unavailable, another photo is refused the same way. */}
       {phase.kind === "idle" ||
+      phase.kind === "preview" ||
       phase.kind === "empty" ||
       (phase.kind === "error" && phase.problem.another) ? (
         <div className={styles.photoPick}>
+          {phase.kind === "preview" ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void analyse(phase.photo)}
+              data-testid="photo-send"
+            >
+              Send photo
+            </button>
+          ) : null}
           <label htmlFor="meal-photo" className="button-link">
             {phase.kind === "idle" ? "Choose or take a photo" : "Choose another photo"}
           </label>

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 // From source, not "@healtheat/shared": the preview's Playwright job does not build dist/.
 import {
   FoodSearchResponse,
@@ -160,11 +160,60 @@ async function photoFile(page: Page, width = 2000, height = 1500) {
   return { name: "meal.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
 }
 
+/** Chooses `file` in the panel, then, at the preview (T45), sends it. */
+async function sendPhoto(page: Page, file: Parameters<Locator["setInputFiles"]>[0]) {
+  await page.getByTestId("photo-input").setInputFiles(file);
+  await page.getByTestId("photo-send").click({ timeout: 30_000 });
+}
+
 async function openPanel(page: Page) {
   await page.goto(`/log/${today()}`);
   await page.getByTestId("day-add-photo").click({ timeout: 30_000 });
   await expect(page.getByTestId("photo-panel")).toBeVisible();
 }
+
+// v2 UI design, proposed preview step (T45): a chosen photo is shown first and sent only on Send photo,
+// so a wrong pick costs none of the day's analyses.
+test("a chosen photo is shown first and sent only on Send photo; another can replace it, and Close sends nothing", async ({
+  page,
+}) => {
+  await signUp(page);
+  const bodies = await mockVision(page, [analysed([], 18)]);
+  await openPanel(page);
+
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  const preview = page.getByTestId("photo-preview");
+  await expect(preview).toContainText("Nothing has been sent yet", { timeout: 30_000 });
+  const img = preview.getByRole("img", { name: "The photo you chose" });
+  await expect(img).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  // The 400 x 300 photo shows at its own size, not stretched.
+  expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(400);
+  await expect(page.getByRole("button", { name: "Send photo" })).toBeVisible();
+  await expect(page.locator("label[for=meal-photo]")).toHaveText("Choose another photo");
+  expect(bodies).toHaveLength(0);
+
+  // Another photo replaces it, still unsent.
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 300, 400));
+  await expect
+    .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth), { timeout: 30_000 })
+    .toBe(300);
+  expect(bodies).toHaveLength(0);
+
+  // Close at the preview: nothing was sent, and the panel opens fresh.
+  await page.getByTestId("photo-close").click();
+  await expect(page.getByTestId("photo-panel")).toHaveCount(0);
+  expect(bodies).toHaveLength(0);
+  await page.getByTestId("day-add-photo").click();
+  await expect(page.getByTestId("photo-preview")).toHaveCount(0);
+
+  // Send photo sends the one shown, once.
+  await sendPhoto(page, await photoFile(page, 400, 300));
+  await expect(page.getByTestId("photo-empty")).toContainText("18 of 20 photos left today", {
+    timeout: 30_000,
+  });
+  expect(bodies).toHaveLength(1);
+  await expect(page.getByTestId("photo-preview")).toHaveCount(0);
+});
 
 test("a photo's items are confirmed against USDA, edited, and logged as photo estimates", async ({
   page,
@@ -183,7 +232,7 @@ test("a photo's items are confirmed against USDA, edited, and logged as photo es
     3002: [avoided("milk", "Milk"), avoided("soy", "Soy")],
   });
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page));
+  await sendPhoto(page, await photoFile(page));
 
   const review = page.getByTestId("photo-review");
   await expect(review).toBeVisible({ timeout: 30_000 });
@@ -293,7 +342,7 @@ test("each failure says what to do: the daily limit, a refused photo, a timeout 
   const error = page.getByTestId("photo-error");
   const file = await photoFile(page, 400, 300);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText(VISION_LIMIT_MESSAGE, { timeout: 30_000 });
   await expect(error.getByRole("link", { name: "Log by search" })).toHaveAttribute(
     "href",
@@ -308,11 +357,11 @@ test("each failure says what to do: the daily limit, a refused photo, a timeout 
   await page.getByTestId("photo-close").click();
   await page.getByTestId("day-add-photo").click();
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("Log the meal by search instead", { timeout: 30_000 });
   await expect(page.getByTestId("photo-retry")).toHaveCount(0);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("took too long", { timeout: 30_000 });
   await page.getByTestId("photo-retry").click();
   await expect(page.getByTestId("photo-review")).toContainText("15 of 20 photos left today", {
@@ -321,7 +370,7 @@ test("each failure says what to do: the daily limit, a refused photo, a timeout 
   expect(bodies[3].image).toBe(bodies[2].image); // Try again resent the same photo
 
   await page.getByRole("button", { name: "Start over" }).click();
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("Photo logging is not available right now.", {
     timeout: 30_000,
   });
@@ -335,7 +384,7 @@ test("each failure says what to do: the daily limit, a refused photo, a timeout 
   //   fails_when=a network failure leaves the panel waiting or silent, or offers no Try again;
   //   why_new=only HTTP error answers were tried; seam=none;
   //   no_claim=the vision API is mocked (route.abort stands in for the dropped connection)
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("Could not reach the server", { timeout: 30_000 });
   await page.getByTestId("photo-retry").click();
   await expect(page.getByTestId("photo-review")).toContainText("14 of 20 photos left today", {
@@ -352,7 +401,7 @@ test("Cancel while the photo is analysed, a photo with nothing recognised, and a
   await openPanel(page);
   const file = await photoFile(page, 400, 300);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(page.getByTestId("photo-analysing")).toContainText("up to a minute", {
     timeout: 30_000,
   });
@@ -365,7 +414,7 @@ test("Cancel while the photo is analysed, a photo with nothing recognised, and a
   );
   await expect(page.getByTestId("photo-analysing")).toHaveCount(0);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(page.getByTestId("photo-empty")).toContainText("No foods were recognised", {
     timeout: 30_000,
   });
@@ -396,7 +445,7 @@ test("a log that fails part way keeps the rest for a retry with the same request
     3001: [avoided("milk", "Milk")],
   });
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(page.getByTestId("photo-item")).toHaveCount(2, { timeout: 30_000 });
   await expect(
     page.getByTestId("photo-item").nth(1).getByRole("radio", { name: "Mock oat milk" }),
@@ -461,7 +510,7 @@ test("the photo review fits a phone screen", async ({ page }) => {
   await mockVision(page, [analysed([{ query: "banana", grams: 120, confidence: 0.9 }])]);
   await mockSearch(page);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(page.getByTestId("photo-item")).toHaveCount(1, { timeout: 30_000 });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -504,7 +553,7 @@ test("Cancel or Close while the session is still being checked sends no photo", 
   };
 
   const first = await holdNextSessionCheck();
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await first.heldArrived;
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("photo-panel")).toContainText("Cancelled");
@@ -513,7 +562,7 @@ test("Cancel or Close while the session is still being checked sends no photo", 
   await firstAnswered;
 
   const second = await holdNextSessionCheck();
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await second.heldArrived;
   await page.getByTestId("photo-close").click();
   await expect(page.getByTestId("photo-panel")).toHaveCount(0);
@@ -523,7 +572,7 @@ test("Cancel or Close while the session is still being checked sends no photo", 
 
   // The next photo is the first one the vision API sees.
   await page.getByTestId("day-add-photo").click();
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(page.getByTestId("photo-empty")).toContainText("18 of 20 photos left today", {
     timeout: 30_000,
   });
@@ -553,7 +602,7 @@ test("a session check cut short by a window focus (the file dialog closing) does
     await released;
     await route.fallback().catch(() => {}); // the page may have given up on it meanwhile
   });
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await heldArrived;
   // Closing the file dialog focuses the window, and the app checks the session again.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -580,7 +629,7 @@ test("a session switched to another account in another tab stops the log and the
   await mockSearch(page);
   const posts = await mockLogPosts(page);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(
     page.getByTestId("photo-item").getByRole("radio", { name: "Mock banana", exact: true }),
   ).toBeChecked({ timeout: 30_000 });
@@ -607,7 +656,7 @@ test("a session switched to another account in another tab stops the log and the
   // the next photo is not analysed as the other account.
   await page.getByTestId("day-add-photo").click();
   await signUp(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(page.getByTestId("photo-error")).toContainText(
     "You are no longer signed in as this account here",
     { timeout: 30_000 },
@@ -634,7 +683,7 @@ test("a sign-out part way through marks every item not yet sent as not logged", 
   await mockSearch(page);
   const posts = await mockLogPosts(page, [401]);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(
     page.getByTestId("photo-item").nth(1).getByRole("radio", { name: "Mock oat milk" }),
   ).toBeChecked({ timeout: 30_000 });
@@ -664,7 +713,7 @@ test("a confirmed photo item goes through the real log route and is a photo esti
   await mockVision(page, [analysed([{ query: "rolled oats", grams: 30, confidence: 0.9 }])]);
   await mockSearch(page);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(
     page.getByTestId("photo-item").getByRole("radio", { name: "Mock rolled oats" }),
   ).toBeChecked({ timeout: 30_000 });
@@ -721,7 +770,7 @@ test("Search again wins over the item's first search, and Log waits for a search
   });
   const posts = await mockLogPosts(page);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   const items = page.getByTestId("photo-item");
   await expect(items).toHaveCount(4, { timeout: 30_000 });
   await expect.poll(() => waiting.length).toBe(3);
@@ -777,7 +826,7 @@ test("Close waits while items are logged, and a pinch under a gram keeps its dec
     await route.fallback();
   });
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   const item = page.getByTestId("photo-item");
   await expect(item.getByRole("radio", { name: "Mock salt" })).toBeChecked({ timeout: 30_000 });
   await expect(item.getByLabel("Grams")).toHaveValue("0.3");
@@ -826,7 +875,7 @@ test("the reviewed items stay when the day list reloads", async ({ page }) => {
     route.fulfill({ status: 404, json: { error: "log_not_found" } }),
   );
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   const banana = page
     .getByTestId("photo-item")
     .getByRole("radio", { name: "Mock banana", exact: true });
@@ -868,7 +917,7 @@ test("a failed analysis retries, a photo too large asks for another, and a missi
   const error = page.getByTestId("photo-error");
   const file = await photoFile(page, 400, 300);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("could not be analysed. Try again.", { timeout: 30_000 });
   await page.getByTestId("photo-retry").click();
   await expect(page.getByTestId("photo-empty")).toContainText("13 of 20 photos left today", {
@@ -876,11 +925,11 @@ test("a failed analysis retries, a photo too large asks for another, and a missi
   });
   expect(bodies[1].image).toBe(bodies[0].image); // Try again resent the same photo
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("too large", { timeout: 30_000 });
   await expect(page.getByTestId("photo-retry")).toHaveCount(0);
 
-  await page.getByTestId("photo-input").setInputFiles(file);
+  await sendPhoto(page, file);
   await expect(error).toContainText("Save any detail on your profile once", { timeout: 30_000 });
   await expect(error.getByRole("link", { name: "Open your profile" })).toHaveAttribute(
     "href",
@@ -902,7 +951,7 @@ test("a photo that never comes back stops at the browser's limit and can be trie
   await signUp(page);
   const bodies = await mockVision(page, ["hang", analysed([], 12)]);
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect.poll(() => bodies.length, { timeout: 30_000 }).toBe(1);
   await page.clock.fastForward(91_000);
   await expect(page.getByTestId("photo-error")).toContainText("took too long to analyse", {
@@ -939,7 +988,7 @@ test("a retry after a lost answer keeps the request id through edits that change
     return route.fallback();
   });
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   const item = page.getByTestId("photo-item");
   await expect(item.getByRole("radio", { name: "Mock banana", exact: true })).toBeChecked({
     timeout: 30_000,
@@ -1002,7 +1051,7 @@ test("the reviewed items stay when the day list fails to reload", async ({ page 
     route.fulfill({ status: 404, json: { error: "log_not_found" } }),
   );
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   const banana = page
     .getByTestId("photo-item")
     .getByRole("radio", { name: "Mock banana", exact: true });
@@ -1046,7 +1095,7 @@ test("leaving the day while items are logged stops the items not yet sent", asyn
     await route.fallback();
   });
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(
     page.getByTestId("photo-item").nth(1).getByRole("radio", { name: "Mock oat milk" }),
   ).toBeChecked({ timeout: 30_000 });
@@ -1143,7 +1192,7 @@ test("an item logged while the day list reloads still shows in the list", async 
     route.fulfill({ status: 404, json: { error: "log_not_found" } }),
   );
   await openPanel(page);
-  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await sendPhoto(page, await photoFile(page, 400, 300));
   await expect(
     page.getByTestId("photo-item").getByRole("radio", { name: "Mock banana", exact: true }),
   ).toBeChecked({ timeout: 30_000 });
