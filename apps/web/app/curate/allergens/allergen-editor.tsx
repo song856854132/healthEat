@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { ALLERGEN_TIERS, AllergenCreateInput, AllergenUpdateInput } from "@healtheat/shared";
 import type { AllergenTier, AllergenView, RematchProgress } from "@healtheat/shared";
 import { RoleGate } from "../../role-gate";
-import { Field, SelectField, TextAreaField } from "../../field";
+import { Field } from "../../field";
 import {
   TIER_LABELS,
   allergenHref,
@@ -22,13 +22,25 @@ import { fieldErrors } from "../../lib/request";
 import { LoadError, useLoad } from "../../use-load";
 import { RematchControl } from "../rematch";
 import styles from "../../manage.module.css";
+import editor from "./allergen-editor.module.css";
 
 // /curate/allergens/new and /curate/allergens/[key] (design doc, Pages table: per-allergen synonyms and
 // description keywords, re-match status and "Continue re-match"). A save sends every field (PUT replaces
 // them) and the API re-matches the cached foods in the same request: 200/201 when done, 202 when the
 // 60-second budget ran out and "Continue re-match" finishes it.
+//
+// Laid out as the v2 UI design's "Allergen editor" artboard (T42; a reference, not a spec, per the
+// owner): one section per part of the entry, each phrase list as removable chips with its own Add box,
+// the tier as a choice with what each one means, and the re-match status in its own section above Save.
+// The design's description field and per-allergen match kind are not in the data model, so the app's
+// fields stay (its change list, "Check before porting").
 
-const TIER_OPTIONS = ALLERGEN_TIERS.map((t) => ({ value: t, label: TIER_LABELS[t] }));
+/** What each tier does, beside its choice. */
+const TIER_HINTS: Record<AllergenTier, string> = {
+  allergy: "Any trace is a hard alert.",
+  sensitivity: "Hits add up in the weekly exposure meter.",
+  both: "Each member chooses: a hard alert, or the exposure meter.",
+};
 
 /** The static /curate/allergens/new route shadows an entry keyed "new", so that key is refused here. */
 const RESERVED_KEYS = new Set(["new"]);
@@ -57,20 +69,43 @@ type Values = {
   key: string;
   displayName: string;
   tier: AllergenTier;
-  synonyms: string;
-  descriptionKeywords: string;
-  excludePhrases: string;
+  synonyms: string[];
+  descriptionKeywords: string[];
+  excludePhrases: string[];
 };
 type Errors = Partial<Record<keyof Values | "form", string>>;
+/** What each list's Add box holds and has not been added yet. */
+type Drafts = Record<ListField, string>;
+
+const NO_DRAFTS: Drafts = { synonyms: "", descriptionKeywords: "", excludePhrases: "" };
 
 const toValues = (a?: AllergenView): Values => ({
   key: a?.key ?? "",
   displayName: a?.displayName ?? "",
   tier: a?.tier ?? "allergy",
-  synonyms: a?.synonyms.join("\n") ?? "",
-  descriptionKeywords: a?.descriptionKeywords.join("\n") ?? "",
-  excludePhrases: a?.excludePhrases.join("\n") ?? "",
+  synonyms: [...(a?.synonyms ?? [])],
+  descriptionKeywords: [...(a?.descriptionKeywords ?? [])],
+  excludePhrases: [...(a?.excludePhrases ?? [])],
 });
+
+const MAX_PHRASES = 200;
+const MAX_PHRASE_LENGTH = 80;
+/** Chips shown before "Show all". */
+const COLLAPSED = 8;
+
+/** Why one phrase cannot go into `field`, or null when it can. */
+function phraseProblem(field: ListField, phrase: string): string | null {
+  if (phrase.length > MAX_PHRASE_LENGTH) return "Each phrase is at most 80 characters.";
+  if ((SPLIT_FIELDS as readonly string[]).includes(field) && SPLIT_PUNCTUATION.test(phrase))
+    return `“${phrase}” has punctuation that ingredient labels are split at (; : . or brackets), so it cannot match inside one ingredient. Write the words without it.`;
+  return null;
+}
+
+/** The phrases of `text` that `list` does not hold yet (compared without case), in order. */
+function newPhrases(list: readonly string[], text: string): string[] {
+  const held = new Set(list.map((p) => p.toLowerCase()));
+  return parsePhrases(text).filter((p) => !held.has(p.toLowerCase()));
+}
 
 /** zod's wording for a list field's issue, said in terms of the phrases the Curator typed. */
 function listMessage(path: readonly PropertyKey[], code: string, message: string): string {
@@ -178,25 +213,38 @@ function Editor({ allergenKey, added }: { allergenKey: string; added: boolean })
             Key <code>{allergen.key}</code> (its address; it never changes) ·{" "}
             {allergen.source === "curator" ? "edited by a Curator" : "as seeded"}
           </p>
-          {allergen.rematchPending || rematch.finished ? (
-            <p className={styles.progress} data-testid="allergen-rematch">
-              <RematchControl
-                key={rematch.run}
-                id={allergen.id}
-                name={allergen.displayName}
-                initial={rematch.progress}
-                onDone={() => {
-                  if (run !== runRef.current) return;
-                  setCurrent((c) => ({ ...(c ?? allergen), rematchPending: false }));
-                  setRematch((r) => ({ ...r, finished: true }));
-                }}
-              />
-            </p>
-          ) : null}
           <AllergenForm
             key={allergen.id}
             allergen={allergen}
             rematchPending={allergen.rematchPending}
+            rematch={
+              <section
+                aria-labelledby="rematch-heading"
+                className={editor.section}
+                data-testid="allergen-rematch-section"
+              >
+                <h2 id="rematch-heading">Re-match</h2>
+                {allergen.rematchPending || rematch.finished ? (
+                  <p className={styles.progress} data-testid="allergen-rematch">
+                    <RematchControl
+                      key={rematch.run}
+                      id={allergen.id}
+                      name={allergen.displayName}
+                      initial={rematch.progress}
+                      onDone={() => {
+                        if (run !== runRef.current) return;
+                        setCurrent((c) => ({ ...(c ?? allergen), rematchPending: false }));
+                        setRematch((r) => ({ ...r, finished: true }));
+                      }}
+                    />
+                  </p>
+                ) : (
+                  <p className={editor.hint} data-testid="allergen-matched">
+                    Every cached food is matched against this entry as stored.
+                  </p>
+                )}
+              </section>
+            }
             onSaved={(written, progress) => {
               runRef.current += 1;
               setCurrent(written);
@@ -223,43 +271,62 @@ function Editor({ allergenKey, added }: { allergenKey: string; added: boolean })
  * Without `allergen`, a new entry (POST), which then opens its own page; with it, every editable field
  * of that entry (PUT), reported to `onSaved` with the re-match progress the write answered. The PUT
  * replaces every field, so the stored entry is read first: if another Curator changed it since this
- * form was filled from it, nothing is written and `onStale` gets the stored copy.
+ * form was filled from it, nothing is written and `onStale` gets the stored copy. Text left in an Add
+ * box is added on Save, so a phrase typed but not added is not lost.
  */
 function AllergenForm({
   allergen,
   rematchPending = false,
+  rematch,
   onSaved,
   onStale,
 }: {
   allergen?: AllergenView;
   rematchPending?: boolean;
+  /** The entry's re-match section, shown above Save (edit only). */
+  rematch?: ReactNode;
   onSaved?: (written: AllergenView, rematch: RematchProgress) => void;
   onStale?: (stored: AllergenView) => void;
 }) {
   const router = useRouter();
   const [values, setValues] = useState<Values>(() => toValues(allergen));
+  const [drafts, setDrafts] = useState<Drafts>(NO_DRAFTS);
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState<RematchProgress | null>(null);
   const busy = useRef(false);
   const creating = !allergen;
 
-  const set = (field: keyof Values) => (value: string) => {
-    setValues((v) => ({ ...v, [field]: value }));
-    setSaved(null);
-  };
+  const set =
+    <F extends keyof Values>(field: F) =>
+    (value: Values[F]) => {
+      setValues((v) => ({ ...v, [field]: value }));
+      setSaved(null);
+    };
+  const setError = (field: keyof Errors, message?: string) =>
+    setErrors((e) => {
+      const next = { ...e };
+      if (message) next[field] = message;
+      else delete next[field];
+      return next;
+    });
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
     setSaved(null);
-    const body = {
-      displayName: values.displayName.trim(),
-      tier: values.tier,
-      synonyms: parsePhrases(values.synonyms),
-      descriptionKeywords: parsePhrases(values.descriptionKeywords),
-      excludePhrases: parsePhrases(values.excludePhrases),
+    const lists = {
+      synonyms: [...values.synonyms, ...newPhrases(values.synonyms, drafts.synonyms)],
+      descriptionKeywords: [
+        ...values.descriptionKeywords,
+        ...newPhrases(values.descriptionKeywords, drafts.descriptionKeywords),
+      ],
+      excludePhrases: [
+        ...values.excludePhrases,
+        ...newPhrases(values.excludePhrases, drafts.excludePhrases),
+      ],
     };
+    const body = { displayName: values.displayName.trim(), tier: values.tier, ...lists };
     const key = values.key.trim().toLowerCase();
     const parsed = creating
       ? AllergenCreateInput.safeParse({ key, ...body })
@@ -278,9 +345,7 @@ function AllergenForm({
     if (creating && RESERVED_KEYS.has(key)) found.key = "That key is reserved. Choose another.";
     for (const field of SPLIT_FIELDS) {
       const split = body[field].find((phrase) => SPLIT_PUNCTUATION.test(phrase));
-      if (split)
-        found[field] ??=
-          `“${split}” has punctuation that ingredient labels are split at (; : . or brackets), so it cannot match inside one ingredient. Write the words without it.`;
+      if (split) found[field] ??= phraseProblem(field, split) ?? undefined;
     }
     if (body.synonyms.length === 0 && body.descriptionKeywords.length === 0)
       found.synonyms ??= "Add at least one synonym or description keyword, or nothing will match.";
@@ -288,6 +353,9 @@ function AllergenForm({
       setErrors(Object.keys(found).length ? found : { form: "Check the form." });
       return;
     }
+    // Everything typed is in the lists now.
+    setValues((v) => ({ ...v, ...lists }));
+    setDrafts(NO_DRAFTS);
 
     busy.current = true;
     setPending(true);
@@ -337,6 +405,22 @@ function AllergenForm({
     }
   }
 
+  const list = (field: ListField) => ({
+    field,
+    phrases: values[field],
+    draft: drafts[field],
+    error: errors[field],
+    onDraft: (text: string) => {
+      setDrafts((d) => ({ ...d, [field]: text }));
+      setError(field);
+    },
+    onChange: (phrases: string[]) => {
+      set(field)(phrases);
+      setError(field);
+    },
+    onError: (message: string) => setError(field, message),
+  });
+
   return (
     <form className={styles.form} onSubmit={onSubmit} noValidate data-testid="allergen-form">
       <fieldset disabled={pending} className={styles.fieldset}>
@@ -345,61 +429,76 @@ function AllergenForm({
             {errors.form}
           </p>
         ) : null}
-        {creating ? (
+        <section aria-labelledby="name-heading" className={editor.section}>
+          <h2 id="name-heading">Name and tier</h2>
+          {creating ? (
+            <Field
+              name="key"
+              label="Key"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={values.key}
+              onChange={(e) => set("key")(e.target.value)}
+              hint="Lowercase letters, digits and single hyphens, such as tree-nuts. It is the entry’s address and never changes."
+              error={errors.key}
+            />
+          ) : null}
           <Field
-            name="key"
-            label="Key"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={values.key}
-            onChange={(e) => set("key")(e.target.value)}
-            hint="Lowercase letters, digits and single hyphens, such as tree-nuts. It is the entry’s address and never changes."
-            error={errors.key}
+            name="displayName"
+            label="Name"
+            value={values.displayName}
+            onChange={(e) => set("displayName")(e.target.value)}
+            error={errors.displayName}
           />
-        ) : null}
-        <Field
-          name="displayName"
-          label="Name"
-          value={values.displayName}
-          onChange={(e) => set("displayName")(e.target.value)}
-          error={errors.displayName}
+          <fieldset
+            className={editor.tiers}
+            aria-describedby={errors.tier ? "tier-error" : undefined}
+          >
+            <legend>Tier</legend>
+            {ALLERGEN_TIERS.map((t) => (
+              <label key={t} className={editor.tier}>
+                <input
+                  type="radio"
+                  name="tier"
+                  value={t}
+                  checked={values.tier === t}
+                  onChange={() => set("tier")(t)}
+                  aria-describedby={`tier-${t}-hint`}
+                />
+                <span>
+                  <strong>{TIER_LABELS[t]}</strong>{" "}
+                  <span id={`tier-${t}-hint`} className={editor.hint}>
+                    {TIER_HINTS[t]}
+                  </span>
+                </span>
+              </label>
+            ))}
+            {errors.tier ? (
+              <p id="tier-error" className="field-error">
+                {errors.tier}
+              </p>
+            ) : null}
+          </fieldset>
+        </section>
+        <PhraseList
+          {...list("synonyms")}
+          title="Synonyms"
+          one="synonym"
+          hint="Words and phrases matched whole-word inside one ingredient of a label, such as soy lecithin."
         />
-        <SelectField
-          name="tier"
-          label="Tier"
-          options={TIER_OPTIONS}
-          value={values.tier}
-          onChange={(e) => set("tier")(e.target.value)}
-          hint="Allergy: any trace is a hard alert. Sensitivity: hits add up in the weekly exposure meter. Allergy or sensitivity: each member chooses."
-          error={errors.tier}
-        />
-        <TextAreaField
-          name="synonyms"
-          label="Synonyms (ingredient text)"
-          rows={6}
-          value={values.synonyms}
-          onChange={(e) => set("synonyms")(e.target.value)}
-          hint="Words and phrases matched whole-word inside one ingredient of a label, such as soy lecithin. One per line, or separated by commas."
-          error={errors.synonyms}
-        />
-        <TextAreaField
-          name="descriptionKeywords"
-          label="Description keywords"
-          rows={4}
-          value={values.descriptionKeywords}
-          onChange={(e) => set("descriptionKeywords")(e.target.value)}
+        <PhraseList
+          {...list("descriptionKeywords")}
+          title="Description keywords"
+          one="keyword"
           hint="Matched whole-word in the food’s name, for foods without ingredient text and, for sensitivities, for every food. Shown as a food-category estimate."
-          error={errors.descriptionKeywords}
         />
-        <TextAreaField
-          name="excludePhrases"
-          label="Exclude phrases"
-          rows={3}
-          value={values.excludePhrases}
-          onChange={(e) => set("excludePhrases")(e.target.value)}
+        <PhraseList
+          {...list("excludePhrases")}
+          title="Exclude phrases"
+          one="phrase to exclude"
           hint="Phrases that contain a synonym but are not this allergen, such as cocoa butter for milk."
-          error={errors.excludePhrases}
         />
+        {rematch}
         <div className={styles.actions}>
           <button
             type="submit"
@@ -421,6 +520,153 @@ function AllergenForm({
         </div>
       </fieldset>
     </form>
+  );
+}
+
+/**
+ * One phrase list as chips, each with its own Remove, and an Add box under them. The box takes one
+ * phrase or several separated by commas; Enter adds them without saving the form. Past eight phrases
+ * the rest wait behind "Show all", and adding a phrase shows them all, so the new chip is in sight.
+ */
+function PhraseList({
+  field,
+  title,
+  one,
+  hint,
+  phrases,
+  draft,
+  error,
+  onDraft,
+  onChange,
+  onError,
+}: {
+  field: ListField;
+  title: string;
+  /** The singular the Add box names: "Add a synonym". */
+  one: string;
+  hint: string;
+  phrases: string[];
+  draft: string;
+  error?: string;
+  onDraft: (text: string) => void;
+  onChange: (phrases: string[]) => void;
+  onError: (message: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const id = `field-${field}`;
+  const heading = `${field}-heading`;
+  const shown = expanded ? phrases : phrases.slice(0, COLLAPSED);
+  const article = /^[aeiou]/i.test(one) ? "an" : "a";
+
+  function add() {
+    const text = draft.trim();
+    if (!text) {
+      inputRef.current?.focus();
+      return;
+    }
+    const fresh = newPhrases(phrases, text);
+    if (fresh.length === 0) {
+      const [first] = parsePhrases(text);
+      onError(`“${first ?? text}” is already in ${title.toLowerCase()}.`);
+      return;
+    }
+    for (const phrase of fresh) {
+      const problem = phraseProblem(field, phrase);
+      if (problem) {
+        onError(problem);
+        return;
+      }
+    }
+    if (phrases.length + fresh.length > MAX_PHRASES) {
+      onError("At most 200 phrases.");
+      return;
+    }
+    onChange([...phrases, ...fresh]);
+    onDraft("");
+    setExpanded(true);
+    inputRef.current?.focus();
+  }
+
+  function remove(index: number) {
+    const next = phrases.filter((_, i) => i !== index);
+    onChange(next);
+    // Focus moves to the chip that took this one's place, or the one before, or the Add box.
+    requestAnimationFrame(() => {
+      const buttons = listRef.current?.querySelectorAll("button");
+      const target = buttons?.[Math.min(index, (buttons?.length ?? 0) - 1)];
+      (target ?? inputRef.current)?.focus();
+    });
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter") return;
+    e.preventDefault(); // Enter adds the phrase; it does not save the form
+    add();
+  }
+
+  return (
+    <section aria-labelledby={heading} className={editor.section} data-testid={`phrases-${field}`}>
+      <h2 id={heading}>{title}</h2>
+      <p className={editor.hint}>{hint}</p>
+      {phrases.length === 0 ? (
+        <p className={editor.hint} data-testid="phrases-empty">
+          None yet.
+        </p>
+      ) : (
+        <ul ref={listRef} className={editor.chips} aria-labelledby={heading}>
+          {shown.map((phrase, i) => (
+            <li key={phrase} className={editor.chip}>
+              <span data-testid="phrase">{phrase}</span>
+              <button type="button" aria-label={`Remove ${phrase}`} onClick={() => remove(i)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {phrases.length > shown.length ? (
+        <p className={editor.more}>
+          Showing {shown.length} of {phrases.length}.{" "}
+          <button type="button" onClick={() => setExpanded(true)}>
+            Show all
+          </button>
+        </p>
+      ) : null}
+      <div className={`field ${editor.add}`}>
+        <label htmlFor={id}>
+          Add {article} {one}
+        </label>
+        <div className={editor.addRow}>
+          <input
+            ref={inputRef}
+            id={id}
+            name={field}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={draft}
+            onChange={(e) => onDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-error` : `${id}-hint`}
+          />
+          <button type="button" onClick={add}>
+            Add
+          </button>
+        </div>
+        {error ? (
+          <p id={`${id}-error`} className="field-error">
+            {error}
+          </p>
+        ) : (
+          <p id={`${id}-hint`} className="hint">
+            Separate several with commas.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 
