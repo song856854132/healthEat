@@ -186,6 +186,54 @@
   flex: none;
 }
 
+/* User detail's roles (T43): one row a role, its state and its Grant or Revoke button. */
+.roleRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.roleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.roleRow:last-child {
+  border-bottom: 0;
+}
+.roleName {
+  display: flex;
+  flex-direction: column;
+}
+.roleHint {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.roleState {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.roleAction button {
+  margin: 0;
+  white-space: nowrap;
+}
+.roleNote {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+@media (max-width: 599.98px) {
+  .roleRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .roleAction {
+    grid-column: 1 / -1;
+  }
+}
+
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;

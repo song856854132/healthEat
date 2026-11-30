@@ -131,11 +131,18 @@ const ROLES_MOVED =
 const sameRoles = (a: readonly Role[], b: readonly Role[]) =>
   orderedRoles(a).join() === orderedRoles(b).join();
 
+/** What each role does, on its row. */
+const ROLE_HINTS: Record<Role, string> = {
+  member: "Every account is a Member: it logs meals and sees its own week.",
+  curator: "Edits the allergen dictionary.",
+  admin: "Manages accounts.",
+};
+
 /**
- * Grant or revoke Curator and Admin; Member is implicit for every account (RoleUpdateInput). The PUT
- * replaces the whole role set, and the API only catches a change made during its own request, so the
- * page reads the account again first: a role another Admin granted or revoked after this page loaded is
- * never silently undone.
+ * Grant or revoke Curator and Admin, one role a press (v2 UI design, artboard "16. User detail"; T43);
+ * Member is implicit for every account (RoleUpdateInput). The PUT replaces the whole role set, and the
+ * API only catches a change made during its own request, so each press reads the account again first:
+ * a role another Admin granted or revoked after this page loaded is never silently undone.
  */
 function Roles({
   detail,
@@ -147,28 +154,19 @@ function Roles({
   onWritten: (d: AdminUserDetail) => void;
 }) {
   const { recheck } = useAuth();
-  const [chosen, setChosen] = useState<Set<Role>>(() => new Set(detail.user.roles));
-  // The stored roles the checkboxes were set from: a newer copy (from a status write, or a refused save)
-  // resets them, so the boxes never offer to undo a change they did not show.
-  const [seededFrom, setSeededFrom] = useState(detail.user.roles);
-  if (!sameRoles(seededFrom, detail.user.roles)) {
-    setSeededFrom(detail.user.roles);
-    setChosen(new Set(detail.user.roles));
-  }
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [pending, setPending] = useState<Role | null>(null);
   const busy = useRef(false);
   const held = new Set(detail.user.roles);
-  const changed = GRANTABLE.some((r) => chosen.has(r) !== held.has(r));
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (busy.current || !changed) return;
+  async function toggle(role: Role) {
+    if (busy.current) return;
     busy.current = true;
-    setPending(true);
+    setPending(role);
     setError(null);
-    setSaved(false);
+    setDone(null);
+    const granting = !held.has(role);
     try {
       const fresh = await getUser(detail.user.username);
       if (!fresh.ok) {
@@ -182,77 +180,74 @@ function Roles({
         if (self) void recheck();
         return;
       }
-      const result = await setRoles(detail.user.username, orderedRoles(["member", ...chosen]));
+      const next = granting
+        ? [...detail.user.roles, role]
+        : detail.user.roles.filter((r) => r !== role);
+      const result = await setRoles(detail.user.username, orderedRoles(["member", ...next]));
       if (result.ok) {
         onWritten(result.data);
-        setChosen(new Set(result.data.user.roles));
-        setSaved(true);
+        setDone(`${ROLE_LABELS[role]} ${granting ? "granted" : "revoked"}.`);
         // Your own roles changed: the nav's view switch must follow.
         if (self) void recheck();
       } else setError(result.failure.message);
     } finally {
       busy.current = false;
-      setPending(false);
+      setPending(null);
     }
   }
 
   return (
     <section aria-labelledby="roles-heading" data-testid="user-role-form">
       <h2 id="roles-heading">Roles</h2>
-      <form className={styles.form} onSubmit={onSubmit} noValidate>
-        <fieldset disabled={pending} className={styles.fieldset}>
-          {error ? (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          ) : null}
-          <label className={styles.check}>
-            <input type="checkbox" checked disabled />
-            <span>Member: every account; logs meals and sees its own week</span>
-          </label>
-          {GRANTABLE.map((r) => {
-            const ownAdmin = self && r === "admin";
-            return (
-              <label key={r} className={styles.check}>
-                <input
-                  type="checkbox"
-                  name={r}
-                  checked={chosen.has(r)}
-                  disabled={ownAdmin}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.target.checked) next.add(r);
-                    else next.delete(r);
-                    setChosen(next);
-                    setSaved(false);
-                  }}
-                />
-                <span>
-                  {r === "curator"
-                    ? "Curator: edits the allergen dictionary"
-                    : "Admin: manages accounts"}
-                  {ownAdmin ? " (you cannot remove Admin from your own account)" : ""}
-                </span>
-              </label>
-            );
-          })}
-          <div className={styles.actions}>
-            <button
-              type="submit"
-              className="primary"
-              disabled={pending || !changed}
-              aria-busy={pending || undefined}
-            >
-              {pending ? "Saving…" : "Save roles"}
-            </button>
-            {saved ? (
-              <span role="status" className="hint">
-                Roles saved.
+      {error ? (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      ) : null}
+      <ul className={styles.roleRows}>
+        <li className={styles.roleRow} data-testid="role-member">
+          <span className={styles.roleName}>
+            <strong>{ROLE_LABELS.member}</strong>
+            <span className={styles.roleHint}>{ROLE_HINTS.member}</span>
+          </span>
+        </li>
+        {GRANTABLE.map((r) => {
+          const has = held.has(r);
+          const ownAdmin = self && r === "admin" && has;
+          const action = `${has ? "Revoke" : "Grant"} ${ROLE_LABELS[r]}`;
+          return (
+            <li key={r} className={styles.roleRow} data-testid={`role-${r}`}>
+              <span className={styles.roleName}>
+                <strong>{ROLE_LABELS[r]}</strong>
+                <span className={styles.roleHint}>{ROLE_HINTS[r]}</span>
               </span>
-            ) : null}
-          </div>
-        </fieldset>
-      </form>
+              <span className={styles.roleState}>{has ? "Granted" : "Not granted"}</span>
+              <span className={styles.roleAction}>
+                <button
+                  type="button"
+                  onClick={() => void toggle(r)}
+                  disabled={pending !== null || ownAdmin}
+                  aria-busy={pending === r || undefined}
+                  aria-describedby={ownAdmin ? "own-admin-note" : undefined}
+                >
+                  {pending === r ? "Saving…" : action}
+                </button>
+              </span>
+              {ownAdmin ? (
+                <p id="own-admin-note" className={styles.roleNote}>
+                  You cannot remove Admin from your own account. Grant Admin to another account, and
+                  ask that Admin to do it.
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {done ? (
+        <p role="status" className="hint" data-testid="role-done">
+          {done}
+        </p>
+      ) : null}
       <p className={styles.note}>
         A revoked role keeps its profile; if it was the account’s view, the account goes back to the
         Member view.
