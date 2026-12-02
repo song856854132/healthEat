@@ -167,6 +167,21 @@
 .photoPick label {
   cursor: pointer;
 }
+/* The photo before it is sent (T45): its own size, never wider than the panel. */
+.photoPreview {
+  margin: 0 0 12px;
+}
+.photoPreview img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.photoPreview figcaption {
+  margin-top: 8px;
+}
 /* The file input stays in the page (keyboard and screen readers reach it through its label). */
 .photoInput {
   max-width: 100%;
