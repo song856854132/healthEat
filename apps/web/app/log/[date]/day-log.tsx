@@ -19,6 +19,7 @@ import {
   updateLog,
 } from "../../lib/logs";
 import { foodHref } from "../../lib/foods";
+import { confidenceWord } from "../../lib/vision";
 import { PhotoConfirm } from "./photo-confirm";
 import styles from "./day-log.module.css";
 
@@ -51,6 +52,13 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
   const loggedMeanwhile = useRef<LogEntryView[]>([]);
   const loadKind = useRef<Load["kind"]>("loading");
   const signedIn = Boolean(me);
+  // The account whose day the list shows: the photo panel works for it, not for whoever another tab
+  // signs in as later (the panel then waits for a reload, even when closed and opened again).
+  const viewer = useRef<string | null>(null);
+  const [dayFor, setDayFor] = useState<string | null>(null);
+  useEffect(() => {
+    viewer.current = me?.user.username ?? null;
+  }, [me]);
 
   useEffect(() => {
     loadKind.current = load.kind;
@@ -73,6 +81,7 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
       const meanwhile = loggedMeanwhile.current;
       loggedMeanwhile.current = [];
       setLoad({ kind: "ready", today, entries: meanwhile.reduce(withEntry, logs.data.entries) });
+      setDayFor(viewer.current);
       setDayShown(true);
     })().catch(() => {
       // Aborted: the date changed or the page closed. Anything else (a time zone this browser does
@@ -129,9 +138,10 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
           <Link href={`/log/${load.today}`}>Go to today</Link>
         </p>
       ) : null}
-      {photoOpen && dayShown ? (
+      {photoOpen && dayShown && dayFor ? (
         <PhotoConfirm
           date={date}
+          account={dayFor}
           onLogged={(entry) => {
             if (loadKind.current !== "ready") loggedMeanwhile.current.push(entry);
             setLoad((l) =>
@@ -229,13 +239,20 @@ function Entries({
             : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${formatGrams(totalGrams)} g in all`}
         </p>
         <div className={styles.addActions}>
-          <Link href={`/search?date=${date}`} className="button-link" data-testid="day-add-food">
-            Add food
-          </Link>
+          {/* Hidden while the photo panel is open, so its Log button is the one filled action. */}
           {photoOpen ? null : (
-            <button type="button" onClick={onPhoto} data-testid="day-add-photo">
-              Log by photo
-            </button>
+            <>
+              <Link
+                href={`/search?date=${date}`}
+                className="button-link"
+                data-testid="day-add-food"
+              >
+                Add food
+              </Link>
+              <button type="button" onClick={onPhoto} data-testid="day-add-photo">
+                Log by photo
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -352,8 +369,11 @@ function EntryRow({
         <span className={styles.entryMeta}>
           <span data-testid="entry-grams">{formatGrams(entry.grams)} g</span>
           {entry.source === "photo" ? (
-            // Display only (design doc C5: per-entry vision confidence is not used in any formula).
-            <span> · Photo estimate, {Math.round(entry.confidence * 100)}% confidence</span>
+            // Display only (design doc C5: per-entry vision confidence is not used in any formula),
+            // in the photo panel's own words and cut-off.
+            <span className={styles.entryPhoto} data-testid="entry-photo">
+              Photo estimate, {confidenceWord(entry.confidence)}
+            </span>
           ) : null}
         </span>
       </div>
