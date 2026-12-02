@@ -41,21 +41,19 @@ export async function expectStackedRow(row: Locator, labels: string[]): Promise<
   await expect(cells).toHaveCount(labels.length);
   const shown = await cells.evaluateAll((els) =>
     els.map((el) => {
-      const left = el.getBoundingClientRect().left;
-      // 6.5rem of label column: every child element starts at or after it.
-      const column = left + 6.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // The label sits in the cell's left padding: every child element starts at or after it.
+      const column = el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
       return {
         label: el.getAttribute("data-label"),
         drawn: !["none", "normal"].includes(getComputedStyle(el, "::before").content),
-        display: getComputedStyle(el).display,
-        inValueColumn: [...el.children].every((c) => c.getBoundingClientRect().left >= column),
+        inValueColumn:
+          column > el.getBoundingClientRect().left &&
+          [...el.children].every((c) => c.getBoundingClientRect().left >= column - 0.5),
       };
     }),
   );
-  expect(shown).toEqual(
-    labels.map((label) => ({ label, drawn: true, display: "flow-root", inValueColumn: true })),
-  );
-  expect(await row.evaluate((el) => getComputedStyle(el).display)).toBe("block");
+  expect(shown).toEqual(labels.map((label) => ({ label, drawn: true, inValueColumn: true })));
+  await expect(row).toHaveCSS("display", "block");
   const table = row.locator("xpath=ancestor::table[1]");
   const head = table.locator("thead");
   await expect(head).toBeAttached();
@@ -65,4 +63,12 @@ export async function expectStackedRow(row: Locator, labels: string[]): Promise<
     .evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+/** T38: on a wide screen a stacked table is a table again, its column headers shown in full. */
+export async function expectTableRow(row: Locator): Promise<void> {
+  await expect(row).toHaveCSS("display", "table-row");
+  const head = row.locator("xpath=ancestor::table[1]").locator("thead");
+  await expect(head).toHaveCSS("clip-path", "none");
+  expect((await head.boundingBox())!.width).toBeGreaterThan(300);
 }

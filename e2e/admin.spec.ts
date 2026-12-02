@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { AdminUserDetail, AdminUserListResponse } from "../packages/shared/src/index";
 import type { AdminUserView, Role } from "../packages/shared/src/index";
 import { AdminProfileView } from "../packages/shared/src/index";
-import { expectStackedRow } from "./helpers";
+import { expectStackedRow, expectTableRow } from "./helpers";
 import { ADMIN_PROFILE, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Admin Home and the account pages, /admin/users and /admin/users/[username]
@@ -156,22 +156,33 @@ test("on a phone, Admin Home and Users list each account with its column names",
   // On a wide screen both are tables again, with their column headers.
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("columnheader", { name: "Email" })).toBeVisible();
-  expect(
-    await page
-      .getByTestId("user-row")
-      .first()
-      .evaluate((el) => getComputedStyle(el).display),
-  ).toBe("table-row");
+  await expectTableRow(page.getByTestId("user-row").first());
   await page.goto("/");
   await expect(page.getByRole("columnheader", { name: "Joined" })).toBeVisible({
     timeout: 30_000,
   });
-  expect(
-    await page
-      .getByTestId("user-row")
-      .first()
-      .evaluate((el) => getComputedStyle(el).display),
-  ).toBe("table-row");
+  await expectTableRow(page.getByTestId("user-row").first());
+});
+
+// T38: the longest username (24 characters, no break point) and a long email wrap in a stacked row on
+// a small phone; on a tablet the Email column keeps its 160px and the table scrolls in its wrapper.
+test("a long username and email wrap on a small phone, and Email keeps its width on a tablet", async ({
+  page,
+}) => {
+  const long = account("university_student_2026x", {
+    email: "a.very.long.mailbox.name.for.layout@example-mail.com",
+  });
+  await asAdmin(page, [long, ...structuredClone(ACCOUNTS)]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/admin/users");
+  const row = page.getByTestId("user-row").first();
+  await expect(row).toContainText("university_student_2026x", { timeout: 30_000 });
+  await expectStackedRow(row, ["Username", "Email", "Roles", "Status", "Joined"]);
+
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expectTableRow(row);
+  const email = row.getByRole("cell").first();
+  expect((await email.boundingBox())!.width).toBeGreaterThanOrEqual(160);
 });
 
 test("Users: filters and the page live in the URL, and the API gets them", async ({ page }) => {

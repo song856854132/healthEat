@@ -8,7 +8,7 @@ import {
   UnmatchedListResponse,
 } from "../packages/shared/src/index";
 import type { AllergenView } from "../packages/shared/src/index";
-import { expectStackedRow } from "./helpers";
+import { expectStackedRow, expectTableRow } from "./helpers";
 import { CURATOR_PROFILE, DICTIONARY, GLUTEN_ID, MILK_ID, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Curator Home and the dictionary pages, /curate/allergens and
@@ -120,22 +120,12 @@ test("on a phone, Curator Home and the dictionary list each allergen with its co
   // On a wide screen both are tables again, with their column headers.
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("columnheader", { name: "Keywords" })).toBeVisible();
-  expect(
-    await page
-      .getByTestId("allergen-row")
-      .first()
-      .evaluate((el) => getComputedStyle(el).display),
-  ).toBe("table-row");
+  await expectTableRow(page.getByTestId("allergen-row").first());
   await page.goto("/");
   await expect(page.getByRole("columnheader", { name: "Ingredient text" })).toBeVisible({
     timeout: 30_000,
   });
-  expect(
-    await page
-      .getByTestId("dictionary-row")
-      .first()
-      .evaluate((el) => getComputedStyle(el).display),
-  ).toBe("table-row");
+  await expectTableRow(page.getByTestId("dictionary-row").first());
 });
 
 test("Add allergen: checked before sending, a taken key is refused, and the new entry opens", async ({
