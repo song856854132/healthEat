@@ -17,10 +17,13 @@ const WHO = { curator: "Curators", admin: "Admins" } as const;
 export function RoleGate({
   role,
   title,
+  wide = false,
   children,
 }: {
   role: keyof typeof WHO;
   title: string;
+  /** A wide page (T40): its loading and refusal views are wide too, so the header does not jump. */
+  wide?: boolean;
   children: (me: MeResponse) => ReactNode;
 }) {
   const { me, checkFailed } = useAuth();
@@ -32,7 +35,7 @@ export function RoleGate({
 
   if (me && me.user.roles.includes(role)) return children(me);
   return (
-    <main>
+    <main className={wide ? "wide-page" : undefined}>
       <h1>{title}</h1>
       {me ? (
         <p data-testid="role-required">

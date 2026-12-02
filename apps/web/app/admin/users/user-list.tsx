@@ -18,7 +18,7 @@ import stack from "../../stack.module.css";
 /** Every account, 20 a page by username, filtered by a username or email prefix, a role and a status. */
 export function UserList({ query }: { query: UsersQuery }) {
   return (
-    <RoleGate role="admin" title="Users">
+    <RoleGate role="admin" title="Users" wide>
       {(me) => <Users query={query} self={me.user.username} />}
     </RoleGate>
   );
@@ -27,7 +27,7 @@ export function UserList({ query }: { query: UsersQuery }) {
 function Users({ query, self }: { query: UsersQuery; self: string }) {
   const [users, retry] = useLoad((signal) => listUsers(query, signal), usersHref(query));
   return (
-    <main className={`${styles.wide} ${styles.view}`}>
+    <main className={`wide-page ${styles.view}`}>
       <h1>Users</h1>
       <p className="lede">
         Account fields only: username, email, roles, status and dates. Admins never see logs or the
