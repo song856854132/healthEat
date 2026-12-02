@@ -14,13 +14,13 @@ export function firstPerField(
   return fields;
 }
 
-/** Sent when the browser reports no usable zone; the account's time zone can be corrected later. */
+/** Filled in when the browser reports no usable zone; the account's time zone can be changed later. */
 export const FALLBACK_TIME_ZONE = "UTC";
 
 /**
- * The browser's IANA time zone, sent with registration (design doc, Auth and sessions). Falls back to
- * UTC when the browser reports none, or one this runtime cannot compute dates in ("Etc/Unknown"):
- * the form has no time zone input, so a bad value would block registration for good.
+ * The browser's IANA time zone: Register's time zone field starts with it (design doc, Auth and
+ * sessions; T41), and the profile offers it. Falls back to UTC when the browser reports none, or one
+ * this runtime cannot compute dates in ("Etc/Unknown").
  */
 export function browserTimeZone(): string {
   let tz: string | undefined;
@@ -30,4 +30,13 @@ export function browserTimeZone(): string {
     tz = undefined;
   }
   return tz && isValidTimeZone(tz) ? tz : FALLBACK_TIME_ZONE;
+}
+
+/** Every IANA zone this browser knows, for the time zone suggestions (empty where unsupported). */
+export function knownTimeZones(): string[] {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [];
+  }
 }

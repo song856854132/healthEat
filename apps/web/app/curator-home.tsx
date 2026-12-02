@@ -14,6 +14,7 @@ import {
 import { formatDay } from "./lib/home";
 import { LoadError, useLoad } from "./use-load";
 import styles from "./manage.module.css";
+import stack from "./stack.module.css";
 
 // Curator Home (T21; design doc, Pages table, Home row, and the Home wireframe's second screen):
 // dictionary health. The allergens with their synonym counts, any re-match left unfinished, recent
@@ -76,22 +77,32 @@ function Dictionary({ allergens }: { allergens: AllergenView[] }) {
           <p className={styles.muted}>The dictionary is empty.</p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Allergen</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col" className={styles.num}>
+            {/* Explicit roles: the stacked phone layout changes the table's display, and some browsers
+                then drop its table semantics (stack.module.css). */}
+            <table className={`${styles.table} ${stack.stack}`} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Allergen
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Tier
+                  </th>
+                  <th scope="col" role="columnheader" className={styles.num}>
                     Synonyms
                   </th>
-                  <th scope="col">Ingredient text</th>
-                  <th scope="col">Re-match</th>
+                  <th scope="col" role="columnheader">
+                    Ingredient text
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Re-match
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {allergens.map((a) => (
-                  <tr key={a.id} data-testid="dictionary-row">
-                    <th scope="row">
+                  <tr role="row" key={a.id} data-testid="dictionary-row">
+                    <th scope="row" role="rowheader" data-label="Allergen">
                       <Link href={allergenHref(a.key)}>{a.displayName}</Link>
                       {a.source === "curator" ? (
                         <>
@@ -102,10 +113,17 @@ function Dictionary({ allergens }: { allergens: AllergenView[] }) {
                         </>
                       ) : null}
                     </th>
-                    <td>{TIER_LABELS[a.tier]}</td>
-                    <td className={styles.num}>{a.synonyms.length}</td>
-                    <td className={styles.phrases}>{preview(a.synonyms)}</td>
-                    <td>
+                    <td role="cell" data-label="Tier">
+                      {TIER_LABELS[a.tier]}
+                    </td>
+                    <td role="cell" data-label="Synonyms" className={styles.num}>
+                      {a.synonyms.length}
+                    </td>
+                    <td role="cell" data-label="Ingredient text" className={styles.phrasesCell}>
+                      {/* On the span, not the cell: the stacked label must not take its fade. */}
+                      <span className={styles.phrases}>{preview(a.synonyms)}</span>
+                    </td>
+                    <td role="cell" data-label="Re-match">
                       {a.rematchPending ? (
                         <RematchControl
                           id={a.id}
