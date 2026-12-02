@@ -2,7 +2,12 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    projects: ["packages/shared", "apps/api"],
+    projects: [
+      "packages/shared",
+      "apps/api",
+      // The local e2e stack's /tmp sweep (#44): plain Node modules, tested on a throwaway directory.
+      { test: { name: "e2e-scripts", include: ["scripts/e2e/*.test.mjs"], environment: "node" } },
+    ],
     // T15 coverage gate (eng review D13), on with `vitest run --coverage` (CI runs it): the summary
     // maths stays at 100% branches; the allergen matcher may not fall below its measured baseline
     // (94.2% of branches on 2026-11-18). Its uncovered branches are write-error, race and retry paths
