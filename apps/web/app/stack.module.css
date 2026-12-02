@@ -1,0 +1,53 @@
+/*
+ * Tables that become labelled lists on a phone (v2 UI design, change list: "Tables with .stack become
+ * labelled lists under 600px"; T38). Each row is one item; each cell shows its column's name from
+ * data-label, so nothing has to scroll sideways. Doubled class selectors so these win over
+ * manage.module.css's .table rules (right-aligned numbers, nowrap headers) whichever stylesheet loads
+ * last.
+ *
+ * The label floats into the cell's left padding, so everything in the cell (a link and a "(you)", a
+ * row of chips, a line of text) flows in the value column after it, however many children it has.
+ * The tables carry explicit ARIA roles, since changing a table's display can drop its semantics in
+ * some browsers; the column headers stay in the page, and the drawn labels get empty alt text
+ * (content: ... / "") so a screen reader does not hear each name twice.
+ */
+/* 600px and under: the same phone width as the 44px targets and main's phone padding in globals.css. */
+@media (max-width: 600px) {
+  .stack.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .stack.stack,
+  .stack.stack tbody,
+  .stack.stack tr {
+    display: block;
+    width: 100%;
+  }
+  .stack.stack tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .stack.stack tbody th,
+  .stack.stack td {
+    display: flow-root;
+    padding: 3px 0 3px calc(6.5rem + 8px);
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    /* A 24-character username or a long email has no break point; it wraps rather than scroll. */
+    overflow-wrap: anywhere;
+  }
+  .stack.stack tbody th::before,
+  .stack.stack td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    float: left;
+    width: 6.5rem;
+    margin-left: calc(-6.5rem - 8px);
+    font-weight: 600;
+  }
+}

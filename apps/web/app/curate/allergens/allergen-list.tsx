@@ -7,6 +7,7 @@ import { TIER_LABELS, allergenHref, listAllergens } from "../../lib/curate";
 import { LoadError, useLoad } from "../../use-load";
 import { RematchControl } from "../rematch";
 import styles from "../../manage.module.css";
+import stack from "../../stack.module.css";
 
 /** The whole dictionary, each entry linking to its editor, with "Continue re-match" where one is unfinished. */
 export function AllergenList() {
@@ -57,39 +58,59 @@ function Table({ allergens }: { allergens: AllergenView[] }) {
   return (
     <section aria-label="Allergens" data-testid="allergen-table">
       <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">Allergen</th>
-              <th scope="col">Tier</th>
-              <th scope="col" className={styles.num}>
+        {/* Explicit roles: the stacked phone layout changes the table's display, and some browsers
+            then drop its table semantics (stack.module.css). */}
+        <table className={`${styles.table} ${stack.stack}`} role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">
+                Allergen
+              </th>
+              <th scope="col" role="columnheader">
+                Tier
+              </th>
+              <th scope="col" role="columnheader" className={styles.num}>
                 Synonyms
               </th>
-              <th scope="col" className={styles.num}>
+              <th scope="col" role="columnheader" className={styles.num}>
                 Keywords
               </th>
-              <th scope="col" className={styles.num}>
+              <th scope="col" role="columnheader" className={styles.num}>
                 Excluded
               </th>
-              <th scope="col">Source</th>
-              <th scope="col">Re-match</th>
+              <th scope="col" role="columnheader">
+                Source
+              </th>
+              <th scope="col" role="columnheader">
+                Re-match
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {allergens.map((a) => (
-              <tr key={a.id} data-testid="allergen-row">
-                <th scope="row">
+              <tr role="row" key={a.id} data-testid="allergen-row">
+                <th scope="row" role="rowheader" data-label="Allergen">
                   <Link href={allergenHref(a.key)}>{a.displayName}</Link>
                   <div className={styles.muted}>
                     <code>{a.key}</code>
                   </div>
                 </th>
-                <td>{TIER_LABELS[a.tier]}</td>
-                <td className={styles.num}>{a.synonyms.length}</td>
-                <td className={styles.num}>{a.descriptionKeywords.length}</td>
-                <td className={styles.num}>{a.excludePhrases.length}</td>
-                <td>{a.source === "curator" ? "Curator edit" : "Seed"}</td>
-                <td>
+                <td role="cell" data-label="Tier">
+                  {TIER_LABELS[a.tier]}
+                </td>
+                <td role="cell" data-label="Synonyms" className={styles.num}>
+                  {a.synonyms.length}
+                </td>
+                <td role="cell" data-label="Keywords" className={styles.num}>
+                  {a.descriptionKeywords.length}
+                </td>
+                <td role="cell" data-label="Excluded" className={styles.num}>
+                  {a.excludePhrases.length}
+                </td>
+                <td role="cell" data-label="Source">
+                  {a.source === "curator" ? "Curator edit" : "Seed"}
+                </td>
+                <td role="cell" data-label="Re-match">
                   {a.rematchPending ? <RematchControl id={a.id} name={a.displayName} /> : "done"}
                 </td>
               </tr>
