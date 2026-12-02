@@ -248,9 +248,10 @@ button[aria-busy="true"] {
 /* Control borders use the darker --control-line in their own rules above (button, .role-switch select,
    .button-link, .field); rules and section outlines keep --line. */
 
-/* Keyboard focus: a 2px ink outline, 2px out, on every control. Only for keyboard focus
-   (:focus-visible), so a mouse click draws nothing. A status message the page moves focus to so it
-   is announced (role="status", tabindex="-1") is not a control and gets no ring. */
+/* Focus: a 2px ink outline, 2px out, on every control. :focus-visible leaves it off a button or link
+   clicked with the mouse; text fields, selects and text areas show it on a click too, as browsers do.
+   A status message the page moves focus to so it is announced (role="status", tabindex="-1") is not
+   a control and gets no ring. */
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
