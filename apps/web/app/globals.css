@@ -240,13 +240,13 @@ button[aria-busy="true"] {
    .button-link, .field); rules and section outlines keep --line. */
 
 /* Keyboard focus: a 2px ink outline, 2px out, on every control. Only for keyboard focus
-   (:focus-visible), so a mouse click draws nothing. A status message the page moves focus to
-   (tabindex="-1", so it can be announced) is not a control and gets no ring. */
+   (:focus-visible), so a mouse click draws nothing. A status message the page moves focus to so it
+   is announced (role="status", tabindex="-1") is not a control and gets no ring. */
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-[tabindex="-1"]:focus-visible {
+[role="status"][tabindex="-1"]:focus-visible {
   outline: none;
 }
 
@@ -258,8 +258,11 @@ button[aria-busy="true"] {
   }
   button,
   .button-link,
-  select,
-  /* :where keeps this at element specificity, so a page module can still size its own inputs. */
+  select {
+    min-height: 44px;
+  }
+  /* Its own rule, so a browser without :where() drops only this one. :where keeps it at element
+     specificity, so a page module can still size its own inputs. */
   input:where(:not([type="radio"], [type="checkbox"], [type="file"])) {
     min-height: 44px;
   }

@@ -56,7 +56,7 @@ test("keyboard focus draws a 2px outline on controls; a mouse press on a button 
   page,
 }) => {
   await page.goto("/login");
-  // The privacy notice renders after mount: the page is hydrated from here on.
+  // The privacy notice renders after mount, so the app has hydrated from here on.
   await expect(page.getByRole("button", { name: "Got it" })).toBeVisible({ timeout: 30_000 });
   const username = page.getByLabel("Username");
   await username.focus();
