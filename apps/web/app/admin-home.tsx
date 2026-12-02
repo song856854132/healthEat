@@ -9,6 +9,7 @@ import { ROLE_LABELS, orderedRoles } from "./lib/roles";
 import type { Result } from "./lib/foods";
 import { LoadError, useLoad } from "./use-load";
 import styles from "./manage.module.css";
+import stack from "./stack.module.css";
 
 // Admin Home (T21; design doc, Pages table, Home row, and the Home wireframe's third screen): accounts.
 // How many accounts hold each role and how many are suspended (each a link into the filtered list), the
@@ -81,30 +82,40 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
           <p className={styles.muted}>No accounts yet.</p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Username</th>
-                  <th scope="col">Roles</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Joined</th>
+            {/* Explicit roles: the stacked phone layout changes the table's display, and some browsers
+                then drop its table semantics (stack.module.css). */}
+            <table className={`${styles.table} ${stack.stack}`} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Username
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Roles
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Status
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Joined
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {users.users.map((u) => (
-                  <tr key={u.username} data-testid="user-row">
-                    <th scope="row">
+                  <tr role="row" key={u.username} data-testid="user-row">
+                    <th scope="row" role="rowheader" data-label="Username">
                       <Link href={userHref(u.username)}>{u.username}</Link>
                       {u.username === self ? <span className={styles.muted}> (you)</span> : null}
                     </th>
-                    <td>
+                    <td role="cell" data-label="Roles">
                       {orderedRoles(u.roles).map((r) => (
                         <span key={r} className={styles.chip}>
                           {ROLE_LABELS[r]}
                         </span>
                       ))}
                     </td>
-                    <td>
+                    <td role="cell" data-label="Status">
                       <span
                         className={`${styles.chip} ${u.status === "suspended" ? styles.chipWarn : ""}`}
                       >
@@ -116,7 +127,7 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
                         </span>
                       ) : null}
                     </td>
-                    <td>
+                    <td role="cell" data-label="Joined">
                       <time dateTime={u.createdAt}>{formatDay(u.createdAt)}</time>
                     </td>
                   </tr>

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 /**
  * A fresh throwaway account with a random password. The specs do not delete it (only
@@ -26,4 +28,47 @@ export async function holdsFor(check: () => Promise<void>, ms = 2_000): Promise<
     await check();
     await new Promise((r) => setTimeout(r, 50));
   } while (Date.now() < until);
+}
+
+/**
+ * T38: at phone width a stacked table (stack.module.css) shows each row as a labelled list. Checks the
+ * row's cells name their columns in order (`labels`), everything in a cell sits in the value column
+ * (right of the label, however many children the cell has), the column headers are out of sight but
+ * still in the page, and nothing scrolls sideways.
+ */
+export async function expectStackedRow(row: Locator, labels: string[]): Promise<void> {
+  const cells = row.locator(":scope > th, :scope > td");
+  await expect(cells).toHaveCount(labels.length);
+  const shown = await cells.evaluateAll((els) =>
+    els.map((el) => {
+      // The label sits in the cell's left padding: every child element starts at or after it.
+      const column = el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
+      return {
+        label: el.getAttribute("data-label"),
+        drawn: !["none", "normal"].includes(getComputedStyle(el, "::before").content),
+        inValueColumn:
+          column > el.getBoundingClientRect().left &&
+          [...el.children].every((c) => c.getBoundingClientRect().left >= column - 0.5),
+      };
+    }),
+  );
+  expect(shown).toEqual(labels.map((label) => ({ label, drawn: true, inValueColumn: true })));
+  await expect(row).toHaveCSS("display", "block");
+  const table = row.locator("xpath=ancestor::table[1]");
+  const head = table.locator("thead");
+  await expect(head).toBeAttached();
+  expect(await head.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  const overflow = await row
+    .page()
+    .evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+/** T38: on a wide screen a stacked table is a table again, its column headers shown in full. */
+export async function expectTableRow(row: Locator): Promise<void> {
+  await expect(row).toHaveCSS("display", "table-row");
+  const head = row.locator("xpath=ancestor::table[1]").locator("thead");
+  await expect(head).toHaveCSS("clip-path", "none");
+  expect((await head.boundingBox())!.width).toBeGreaterThan(300);
 }

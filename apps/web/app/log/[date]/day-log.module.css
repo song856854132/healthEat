@@ -1,4 +1,4 @@
-/* /log/[date]. Colours come from the tokens in globals.css (--ink, --paper, --line, --danger). */
+/* /log/[date]. Colours come from the tokens in globals.css (--ink, --paper, --line, --control-line, --danger). */
 
 .eyebrow {
   margin: 0;
@@ -38,7 +38,7 @@
 .editForm select {
   font: inherit;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -99,6 +99,9 @@
 .entryMeta {
   font-size: 0.9rem;
   opacity: 0.8;
+}
+.entryPhoto {
+  display: block;
 }
 .entryActions {
   display: flex;
@@ -178,16 +181,51 @@
   margin: 0;
 }
 .photoItems {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   list-style: none;
   margin: 12px 0;
   padding: 0;
 }
+/* Each suggested item is a card (v2 UI design, photo item card); one with a problem gets a danger
+   border, so a failed log is told apart by its outline and words, not by colour alone. */
 .photoItem {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
-.photoItem p {
-  margin: 0 0 8px;
+.photoItemError {
+  border-color: var(--danger);
+}
+/* The card's gap spaces its rows; their own margins would double it. */
+.photoItem p,
+.photoItem .photoActions,
+.photoItem .matchList {
+  margin: 0;
+}
+/* A logged or removed item collapses to one line. */
+.photoItemCollapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+/* A text-styled button that is still a 44px target on a phone. */
+.linkButton {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
 }
 .photoItemHead {
   overflow-wrap: anywhere;
@@ -206,7 +244,7 @@
 .photoActions select {
   font: inherit;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
@@ -239,4 +277,13 @@
 }
 .matchOption input {
   margin-top: 4px;
+}
+
+/* Phone widths (T34): the previous and next day links are 44px targets. */
+@media (max-width: 600px) {
+  .dayNav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
