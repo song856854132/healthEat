@@ -55,7 +55,7 @@ export function UnmatchedQueue({ query }: { query: UnmatchedPageQuery }) {
 
 function Queue({ query }: { query: UnmatchedPageQuery }) {
   const [list, retry] = useLoad((signal) => listUnmatched(query, signal), unmatchedHref(query));
-  // The dictionary feeds each row's "Map to" choice; only the new and ignored phrases can be mapped, so
+  // The dictionary feeds each row's allergen choice; only the new and ignored phrases can be mapped, so
   // the Mapped tab does not load it.
   const [dictionary, retryDictionary] = useLoad(
     (signal) =>
@@ -89,7 +89,12 @@ function Queue({ query }: { query: UnmatchedPageQuery }) {
           Loading the queue…
         </p>
       ) : list.kind === "error" ? (
-        <LoadError failure={list.failure} retry={retry} testId="unmatched-list-error" />
+        <LoadError
+          lead="Could not load the ingredient phrases."
+          failure={list.failure}
+          retry={retry}
+          testId="unmatched-list-error"
+        />
       ) : (
         <Results
           query={query}
@@ -145,9 +150,32 @@ function Results({
   );
   const mappable = query.status !== "mapped";
   // One heavy write (a map, or a Continue re-match) at a time on this page: each re-matches every cached
-  // food for up to 60 seconds, and two passes over one allergen restart each other. A set of the rows
-  // running one, so each row clears only its own entry.
-  const [heavy, setHeavy] = useState<ReadonlySet<string>>(() => new Set());
+  // food for up to 60 seconds, and two passes over one allergen restart each other. The rows running
+  // one, each with its allergen's name, so a waiting row can say which re-match it waits for and each
+  // row clears only its own entry.
+  const [heavy, setHeavy] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // One live message for screen readers, rather than one per waiting row: said when a re-match starts
+  // to hold other rows' Map, and when Map is free again, in words that match how the run ended (a map
+  // refused, or a pass that ran out of time, has not finished the re-match).
+  const [announcement, setAnnouncement] = useState("");
+  const othersCanMap = mappable && data.tokens.length > 1;
+  const setRowHeavy = (token: string, name: string | null, ended?: HeavyEnd) => {
+    setHeavy((h) => {
+      const next = new Map(h);
+      if (name === null) next.delete(token);
+      else next.set(token, name);
+      return next;
+    });
+    if (name !== null) {
+      if (othersCanMap) setAnnouncement(`Other phrases’ ${waitsText(name)}`);
+    } else if (ended) {
+      setAnnouncement(
+        ended === "done"
+          ? "The re-match finished. Map is available again."
+          : "Map is available again.",
+      );
+    }
+  };
   // Rows with a request in flight: reloading the page meanwhile would drop their answers.
   const [inFlight, setInFlight] = useState(0);
   return (
@@ -155,8 +183,12 @@ function Results({
       <p className={styles.sub} data-testid="unmatched-total">
         {data.total} phrase{data.total === 1 ? "" : "s"}
       </p>
+      <p className="sr-only" role="status" data-testid="unmatched-announce">
+        {announcement}
+      </p>
       {mappable && dictionary.kind === "error" ? (
         <LoadError
+          lead="Could not load the allergens to map to."
           failure={dictionary.failure}
           retry={retryDictionary}
           testId="unmatched-dictionary-error"
@@ -164,13 +196,33 @@ function Results({
       ) : null}
       {data.tokens.length === 0 ? (
         <p className={styles.status} data-testid="unmatched-empty">
-          {data.total > 0 ? (
+          {data.total === 0 ? (
+            EMPTY[query.status]
+          ) : query.page > pages ? (
             <>
-              No phrases on this page.{" "}
-              <Link href={unmatchedHref({ status: query.status, page: 1 })}>Go to page 1</Link>
+              Page {query.page} is past the end of this list.{" "}
+              {pages > 1 ? (
+                <>
+                  <Link href={unmatchedHref({ status: query.status, page: pages })}>
+                    Go to page {pages}
+                  </Link>{" "}
+                  or{" "}
+                </>
+              ) : null}
+              <Link href={unmatchedHref({ status: query.status, page: 1 })}>Go to page 1</Link>.
             </>
           ) : (
-            EMPTY[query.status]
+            // Phrases reviewed elsewhere between the count and the list can empty a page that exists.
+            <>
+              No phrases on this page.{" "}
+              {query.page > 1 ? (
+                <Link href={unmatchedHref({ status: query.status, page: 1 })}>Go to page 1</Link>
+              ) : (
+                <button type="button" onClick={onReload}>
+                  Load this page again
+                </button>
+              )}
+            </>
           )}
         </p>
       ) : (
@@ -181,15 +233,8 @@ function Results({
               token={t}
               allergens={dictionary.kind === "done" ? dictionary.data.allergens : null}
               dictionaryFailed={dictionary.kind === "error"}
-              heavyElsewhere={[...heavy].some((k) => k !== t.token)}
-              onHeavy={(on) =>
-                setHeavy((h) => {
-                  const next = new Set(h);
-                  if (on) next.add(t.token);
-                  else next.delete(t.token);
-                  return next;
-                })
-              }
+              heavyElsewhere={[...heavy].find(([k]) => k !== t.token)?.[1] ?? null}
+              onHeavy={(name, ended) => setRowHeavy(t.token, name, ended)}
               onInFlight={(on) => setInFlight((n) => n + (on ? 1 : -1))}
               onActed={onActed}
             />
@@ -205,7 +250,11 @@ function Results({
       {pages > 1 || query.page > 1 || acted > 0 ? (
         <nav className={styles.pager} aria-label="Pages">
           {query.page > 1 ? (
-            <Link href={unmatchedHref({ ...query, page: query.page - 1 })} rel="prev">
+            // Past the end, Previous goes to the last page, not to another page past the end.
+            <Link
+              href={unmatchedHref({ ...query, page: Math.min(query.page - 1, pages) })}
+              rel="prev"
+            >
               ← Previous
             </Link>
           ) : null}
@@ -229,6 +278,17 @@ function Results({
   );
 }
 
+/**
+ * "Map waits while the Milk re-match runs.", or with no name, "…while the running re-match runs."
+ * (while one pass runs: an unfinished re-match ends its pass and Map is free again).
+ */
+function waitsText(name: string): string {
+  return `Map waits while the ${name || "running"} re-match runs.`;
+}
+
+/** How a map or a Continue ended: the re-match is done, or not (unfinished, refused or failed). */
+type HeavyEnd = "done" | "other";
+
 type Outcome =
   { kind: "mapped"; allergen: AllergenView; rematch: RematchProgress } | { kind: "ignored" };
 
@@ -245,10 +305,10 @@ function TokenRow({
   /** The dictionary by display name, or null while it loads or after it failed. */
   allergens: AllergenView[] | null;
   dictionaryFailed: boolean;
-  /** Another row's map or Continue re-match is running. */
-  heavyElsewhere: boolean;
-  /** This row's map or Continue re-match started or ended. */
-  onHeavy: (on: boolean) => void;
+  /** The allergen of another row's running map or Continue re-match, or null. */
+  heavyElsewhere: string | null;
+  /** This row's map or Continue re-match started (with its allergen's name) or ended (null, and how). */
+  onHeavy: (name: string | null, ended?: HeavyEnd) => void;
   /** A request of this row (map, ignore or Continue re-match) started or ended. */
   onInFlight: (on: boolean) => void;
   /** This row's phrase left its list (mapped or ignored). */
@@ -260,6 +320,9 @@ function TokenRow({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const busy = useRef(false);
   const rowRef = useRef<HTMLLIElement>(null);
+  // Whether this row's Continue finished the re-match (RematchControl says so before it ends).
+  const continueDone = useRef(false);
+  const waits = heavyElsewhere !== null && pending === null;
   const id = `token-${token.token.replace(/[^a-z0-9]+/gi, "-")}`;
   // The pressed button is replaced by the outcome: focus moves there, not back to the top of the page.
   // Only while the Curator is still here: a map can answer up to a minute later, after they have moved
@@ -276,12 +339,16 @@ function TokenRow({
     busy.current = true;
     setPending(input.action);
     setError(null);
-    if (input.action === "map") onHeavy(true);
+    if (input.action === "map")
+      // An empty name when the allergen is not in the list: the note then names no allergen.
+      onHeavy(allergens?.find((a) => a.id === input.allergenId)?.displayName ?? "");
     onInFlight(true);
+    let ended: HeavyEnd = "other";
     try {
       const result = await actOnUnmatched(token.token, input);
       if (!result.ok) setError(result.failure.message);
       else {
+        if (result.data.write?.rematch.done) ended = "done";
         if (result.data.write)
           setOutcome({
             kind: "mapped",
@@ -294,7 +361,7 @@ function TokenRow({
     } finally {
       busy.current = false;
       setPending(null);
-      if (input.action === "map") onHeavy(false);
+      if (input.action === "map") onHeavy(null, ended);
       onInFlight(false);
     }
   }
@@ -328,7 +395,7 @@ function TokenRow({
       </div>
       {token.sampleFdcIds.length > 0 ? (
         <p className={styles.muted}>
-          Examples:{" "}
+          For example:{" "}
           {token.sampleFdcIds.map((fdcId, i) => (
             <span key={fdcId}>
               {i > 0 ? ", " : null}
@@ -350,13 +417,25 @@ function TokenRow({
               id={outcome.allergen.id}
               name={outcome.allergen.displayName}
               initial={outcome.rematch}
-              blocked={heavyElsewhere}
+              blocked={heavyElsewhere !== null}
+              onDone={() => {
+                continueDone.current = true;
+              }}
               onPending={(on) => {
-                onHeavy(on);
+                if (on) continueDone.current = false;
+                onHeavy(
+                  on ? outcome.allergen.displayName : null,
+                  continueDone.current ? "done" : "other",
+                );
                 onInFlight(on);
               }}
             />
           )}
+          {!outcome.rematch.done && heavyElsewhere !== null ? (
+            <p className={`${styles.note} ${styles.waits}`} data-testid="unmatched-continue-waits">
+              {`Continue ${waitsText(heavyElsewhere).replace(/^Map /, "")}`}
+            </p>
+          ) : null}
         </div>
       ) : outcome?.kind === "ignored" ? (
         <p
@@ -371,7 +450,9 @@ function TokenRow({
       ) : token.status === "mapped" ? null : (
         <div className={styles.queueActions}>
           <form className={styles.mapForm} onSubmit={onMap} noValidate>
-            <label htmlFor={`${id}-allergen`}>Map to</label>
+            <label htmlFor={`${id}-allergen`}>
+              Allergen<span className="sr-only"> for {token.token}</span>
+            </label>
             <select
               id={`${id}-allergen`}
               value={allergenId}
@@ -380,6 +461,8 @@ function TokenRow({
                 setError(null);
               }}
               disabled={!allergens || pending !== null}
+              // The disabled Map button is skipped by Tab, so the reason it waits is read here.
+              aria-describedby={waits ? `${id}-waits` : undefined}
             >
               <option value="">
                 {allergens
@@ -397,7 +480,7 @@ function TokenRow({
             <button
               type="submit"
               className="primary"
-              disabled={!allergens || pending !== null || heavyElsewhere}
+              disabled={!allergens || pending !== null || heavyElsewhere !== null}
               aria-busy={pending === "map" || undefined}
               aria-label={`Map “${token.token}”`}
             >
@@ -414,6 +497,16 @@ function TokenRow({
             >
               {pending === "ignore" ? "Ignoring…" : "Ignore"}
             </button>
+          ) : null}
+          {waits ? (
+            // Two re-match passes restart each other, so a second map waits; Ignore does not re-match.
+            <p
+              className={`${styles.note} ${styles.waits}`}
+              id={`${id}-waits`}
+              data-testid="unmatched-map-waits"
+            >
+              {waitsText(heavyElsewhere ?? "")}
+            </p>
           ) : null}
         </div>
       )}

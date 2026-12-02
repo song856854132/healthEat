@@ -328,6 +328,11 @@
 .queueActions button {
   margin-right: 0;
 }
+/* "Map waits until…": its own line under the row's buttons. */
+.queueActions .waits {
+  flex: 1 1 100%;
+  margin: 0;
+}
 .mapForm {
   display: flex;
   flex-wrap: wrap;
