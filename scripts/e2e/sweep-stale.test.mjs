@@ -1,12 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { alive, sweepStaleDirs } from "./sweep-stale.mjs";
+import { PREFIX, alive, runDirPrefix, sweepStaleDirs } from "./sweep-stale.mjs";
 
 // The sweep runs `rm -r` in the shared temp dir at every local e2e start (#44): each rule that keeps it
 // away from live or foreign data gets a case here, on a throwaway root.
-const PREFIX = "healtheat-e2e-";
 const roots = [];
 function root(...names) {
   const dir = mkdtempSync(join(tmpdir(), "sweep-stale-test-"));
@@ -41,6 +48,43 @@ describe("sweepStaleDirs", () => {
       expect(existsSync(join(dir, kept)), kept).toBe(true);
     }
   });
+
+  it("reads back the stack's own directory names: kept while the run lives, swept once it is gone", () => {
+    const dir = root();
+    const live = mkdtempSync(join(dir, runDirPrefix(process.pid)));
+    const dead = mkdtempSync(join(dir, runDirPrefix(424242)));
+    const removed = sweepStaleDirs(dir, { isAlive: (pid) => pid === process.pid });
+    expect(removed).toEqual([dead]);
+    expect(existsSync(live)).toBe(true);
+  });
+
+  it("never follows a planted link to what it points at", () => {
+    const dir = root();
+    const target = root("victim");
+    writeFileSync(join(target, "victim", "keep"), "keep");
+    symlinkSync(join(target, "victim"), join(dir, "healtheat-e2e-111-a"));
+    const removed = sweepStaleDirs(dir, { isAlive: () => false });
+    expect(removed).toEqual([]);
+    expect(existsSync(join(target, "victim", "keep"))).toBe(true);
+  });
+
+  // Root ignores directory permissions, so the failure cannot be produced there.
+  it.skipIf(process.getuid?.() === 0)(
+    "logs a removal that fails, instead of leaking quietly",
+    () => {
+      const dir = root("healtheat-e2e-111-a");
+      writeFileSync(join(dir, "healtheat-e2e-111-a", "data"), "x");
+      const lines = [];
+      chmodSync(dir, 0o555); // the entry cannot be unlinked from a read-only parent: EACCES
+      try {
+        const removed = sweepStaleDirs(dir, { isAlive: () => false, log: (m) => lines.push(m) });
+        expect(removed).toEqual([]);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(lines).toEqual([`could not remove ${join(dir, "healtheat-e2e-111-a")} (EACCES)`]);
+    },
+  );
 
   it("leaves a dead run's directory that another user owns", () => {
     const dir = root("healtheat-e2e-111-a");

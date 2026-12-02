@@ -26,8 +26,9 @@ export default defineConfig({
   timeout: 120_000,
   // On the local stack assertions wait up to 15 s, not Playwright's 5 s: after a link click the app router
   // changes the URL only once the new page has rendered, and next dev builds pages on first use, which took
-  // over 5 s late in a full run, failing `toHaveURL` checks that pass on their own. A preview (BASE_URL) is
-  // a production build with no such cost, so it keeps 5 s: a page that got slower still fails there.
+  // over 5 s late in a full run, failing `toHaveURL` checks that pass on their own. With BASE_URL set (CI's
+  // preview, a production build with no such cost) it stays 5 s, so a page that got slower still fails
+  // there; a BASE_URL pointed at your own next dev server gets the same 5 s.
   expect: { timeout: process.env.BASE_URL ? 5_000 : 15_000 },
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

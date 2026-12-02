@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MongoMemoryServer } from "mongodb-memory-server";
-import { sweepStaleDirs } from "./sweep-stale.mjs";
+import { runDirPrefix, sweepStaleDirs } from "./sweep-stale.mjs";
 
 // Not 3000/4000: a developer's own `dev:web`/`dev:api` (possibly pointed at Atlas) must never be
 // mistaken for this throwaway stack; playwright.config.ts derives its baseURL from WEB_PORT.
@@ -25,12 +25,10 @@ const WEB_PORT = process.env.WEB_PORT ?? "3100";
 const API_PORT = process.env.API_PORT ?? "4100";
 const log = (m) => process.stdout.write(`[e2e-stack] ${m}\n`);
 
-const PREFIX = "healtheat-e2e-";
-
 // Data directories of earlier runs whose process is gone: this user's only (sweep-stale.mjs).
-sweepStaleDirs(tmpdir(), { prefix: PREFIX, log });
+sweepStaleDirs(tmpdir(), { log });
 
-const dbPath = mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
+const dbPath = mkdtempSync(join(tmpdir(), runDirPrefix(process.pid)));
 const children = [];
 let mongod;
 let stopping = false;
@@ -55,12 +53,19 @@ async function stop(code) {
   }
   process.exit(code);
 }
-// From here on a stop removes the data directory, even one that arrives while MongoDB is still starting.
+// From here on a stop removes the data directory as far as it can. A stop that arrives while MongoDB is
+// still starting cannot wait for that mongod, so anything it is still writing is left for the next run's
+// sweep.
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => void stop(0));
 
 // No unix socket: MongoMemoryServer connects over TCP, and a killed mongod would leave
 // /tmp/mongodb-<port>.sock behind, outside the swept directory (#44).
-mongod = await MongoMemoryServer.create({ instance: { dbPath, args: ["--nounixsocket"] } });
+try {
+  mongod = await MongoMemoryServer.create({ instance: { dbPath, args: ["--nounixsocket"] } });
+} catch (e) {
+  log(`mongodb did not start (${e.message})`);
+  await stop(1);
+}
 log(`mongodb ${mongod.getUri()} (data in ${dbPath})`);
 
 function run(name, cmd, args, env, cwd) {
