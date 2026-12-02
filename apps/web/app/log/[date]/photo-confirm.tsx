@@ -57,8 +57,10 @@ type Item = {
   logged: boolean;
   /** "Bananas, raw, 120 g": what was logged, shown once the item collapses. */
   loggedAs?: string;
-  /** The log request for this item failed (not a check before sending). */
+  /** Not logged by the last Log press: its request failed (not a check before sending). */
   failed?: boolean;
+  /** The request got no answer from the API (network, gateway): the entry may exist after all. */
+  unsure?: boolean;
   error?: string;
 };
 
@@ -93,7 +95,12 @@ function AvoidedAlert({ alerts }: { alerts: AllergenAlert[] }) {
 function ReloadPage() {
   return (
     <div className={styles.photoActions}>
-      <button type="button" onClick={() => window.location.reload()} data-testid="photo-reload">
+      <button
+        type="button"
+        className="primary"
+        onClick={() => window.location.reload()}
+        data-testid="photo-reload"
+      >
         Reload the page
       </button>
     </div>
@@ -120,18 +127,22 @@ function readGrams(text: string): number | string {
 
 export function PhotoConfirm({
   date,
+  account,
   onLogged,
   onClose,
 }: {
   date: string;
+  /** The account whose day log this panel sits in (DayLog's, not `me`'s at the time it opens). */
+  account: string;
   onLogged: (entry: LogEntryView) => void;
   onClose: () => void;
 }) {
-  const { me, recheck } = useAuth();
-  // The account this panel was opened for: the day log around it is that account's. When another tab
+  const { recheck } = useAuth();
+  // The account this panel works for: the day log around it is that account's. When another tab
   // switches the session, recheck() moves `me` to the new account, so comparing with `me` would let the
   // next try go ahead as that account; every send and log is refused instead, until the page reloads.
-  const [username] = useState(() => me?.user.username ?? "");
+  // It comes from the day log, so closing the panel and opening it again does not adopt the new one.
+  const [username] = useState(() => account);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [items, setItems] = useState<Item[]>([]);
   const [meal, setMeal] = useState<Meal>(() => mealForHour(new Date().getHours()));
@@ -323,7 +334,8 @@ export function PhotoConfirm({
               ? "Choose the food it is, or search again."
               : undefined;
       if (error) problems += 1;
-      return { ...it, error, failed: false };
+      // An item that failed last time keeps saying so until it is sent again.
+      return error ? { ...it, error, failed: false, unsure: false } : it;
     });
     setItems(checked);
     if (problems > 0) return;
@@ -343,7 +355,7 @@ export function PhotoConfirm({
         if (!mounted.current) break; // the member left the page: the rest is not sent unseen
         if (!it.include || it.logged || it.fdcId === null) continue;
         const requestId = it.requestId ?? newRequestId();
-        patch(it.itemId, { requestId, error: undefined, failed: false });
+        patch(it.itemId, { requestId, error: undefined, failed: false, unsure: false });
         const result = await logFood({
           fdcId: it.fdcId,
           grams: Number(it.grams.trim()),
@@ -358,36 +370,33 @@ export function PhotoConfirm({
           logged += 1;
           for (const a of result.data.alerts)
             if (!alerts.some((b) => b.key === a.key)) alerts.push(a);
+          // What the API stored (a replay answers with the first entry), not what was typed.
+          const { entry } = result.data;
           const food =
-            it.matches.kind === "ready"
+            entry.description ??
+            (it.matches.kind === "ready"
               ? it.matches.foods.find((f) => f.fdcId === it.fdcId)?.description
-              : undefined;
+              : undefined);
           patch(it.itemId, {
             logged: true,
             requestId: undefined,
-            loggedAs: `${food ?? it.suggested.query}, ${formatGrams(Number(it.grams.trim()))} g`,
+            loggedAs: `${food ?? it.suggested.query}, ${formatGrams(entry.grams)} g`,
           });
           onLogged(result.data.entry);
           continue;
         }
         failed += 1;
         // A conflict means this id already logged something else: the next try gets a new one.
+        const { status } = result.failure;
         patch(it.itemId, {
           error: result.failure.message,
           failed: true,
+          unsure: status === 0 || status === 502 || status === 504,
           ...(result.failure.error === "request_id_conflict" ? { requestId: undefined } : {}),
         });
-        if (result.failure.status === 401) {
-          // Signed out: the rest would fail the same way, so they are not sent, and are marked as
-          // not logged rather than left looking untouched.
-          const rest = checked
-            .slice(checked.indexOf(it) + 1)
-            .filter((r) => r.include && !r.logged && r.fdcId !== null);
-          for (const r of rest)
-            patch(r.itemId, { failed: true, error: "Not sent: you are signed out." });
-          failed += rest.length;
-          break;
-        }
+        // Signed out: the rest would be refused the same way, so they are not sent. The API's 401
+        // ends the session in the app, and the day log takes the member to log in.
+        if (status === 401) break;
       }
       if (failed === 0) {
         const before = items.filter((it) => it.logged).length;
@@ -555,7 +564,8 @@ export function PhotoConfirm({
           <div className={styles.photoActions}>
             <button
               type="submit"
-              className="primary"
+              // While only a reload helps, Reload is the filled button.
+              className={phase.reload ? undefined : "primary"}
               disabled={logging || toLog === 0 || phase.reload}
               aria-busy={logging || undefined}
               data-testid="photo-log"
@@ -684,7 +694,12 @@ function PhotoItem({
           value={item.grams}
           disabled={disabled}
           aria-invalid={item.error ? true : undefined}
-          onChange={(e) => onChange({ grams: e.target.value, error: undefined })}
+          // A new amount clears a check's message; a failed log keeps saying so until it is sent.
+          onChange={(e) =>
+            onChange(
+              item.failed ? { grams: e.target.value } : { grams: e.target.value, error: undefined },
+            )
+          }
         />
         <button type="button" onClick={() => onChange({ include: false })} disabled={disabled}>
           Remove
@@ -692,7 +707,11 @@ function PhotoItem({
       </div>
       {item.error ? (
         <p className="field-error" role="alert">
-          {item.failed ? `This item was not logged. ${item.error}` : item.error}
+          {!item.failed
+            ? item.error
+            : item.unsure
+              ? `${item.error} It may have been logged: Log again without changing it, and it will not be logged twice.`
+              : `This item was not logged. ${item.error}`}
         </p>
       ) : null}
     </li>

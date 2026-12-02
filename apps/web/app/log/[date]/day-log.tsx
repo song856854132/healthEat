@@ -52,6 +52,13 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
   const loggedMeanwhile = useRef<LogEntryView[]>([]);
   const loadKind = useRef<Load["kind"]>("loading");
   const signedIn = Boolean(me);
+  // The account whose day the list shows: the photo panel works for it, not for whoever another tab
+  // signs in as later (the panel then waits for a reload, even when closed and opened again).
+  const viewer = useRef<string | null>(null);
+  const [dayFor, setDayFor] = useState<string | null>(null);
+  useEffect(() => {
+    viewer.current = me?.user.username ?? null;
+  }, [me]);
 
   useEffect(() => {
     loadKind.current = load.kind;
@@ -74,6 +81,7 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
       const meanwhile = loggedMeanwhile.current;
       loggedMeanwhile.current = [];
       setLoad({ kind: "ready", today, entries: meanwhile.reduce(withEntry, logs.data.entries) });
+      setDayFor(viewer.current);
       setDayShown(true);
     })().catch(() => {
       // Aborted: the date changed or the page closed. Anything else (a time zone this browser does
@@ -130,9 +138,10 @@ export function DayLog({ date, photo = false }: { date: string; photo?: boolean 
           <Link href={`/log/${load.today}`}>Go to today</Link>
         </p>
       ) : null}
-      {photoOpen && dayShown ? (
+      {photoOpen && dayShown && dayFor ? (
         <PhotoConfirm
           date={date}
+          account={dayFor}
           onLogged={(entry) => {
             if (loadKind.current !== "ready") loggedMeanwhile.current.push(entry);
             setLoad((l) =>
