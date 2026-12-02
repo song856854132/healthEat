@@ -11,18 +11,19 @@ import { LoadError, useLoad } from "./use-load";
 import styles from "./manage.module.css";
 import stack from "./stack.module.css";
 
-// Admin Home (T21; design doc, Pages table, Home row, and the Home wireframe's third screen): accounts.
+// Admin Home (T21; design doc, Pages table, Home row, and the Home wireframe's third screen), with the
+// v2 UI design's "Admin Home" artboard's h1 "Accounts" and label-first counts (T40): accounts.
 // How many accounts hold each role and how many are suspended (each a link into the filtered list), the
 // first page of the user table, and the Admin's own count of account changes. An Admin sees account
 // fields only (D18): never logs, never the dictionary.
 
 const ALL: UsersQuery = { q: "", page: 1 };
 const COUNTS = [
-  { id: "accounts", one: "account", many: "accounts", query: ALL },
-  { id: "curators", one: "Curator", many: "Curators", query: { ...ALL, role: "curator" } },
-  { id: "admins", one: "Admin", many: "Admins", query: { ...ALL, role: "admin" } },
-  { id: "suspended", one: "suspended", many: "suspended", query: { ...ALL, status: "suspended" } },
-] as const satisfies readonly { id: string; one: string; many: string; query: UsersQuery }[];
+  { id: "accounts", label: "Accounts", query: ALL },
+  { id: "curators", label: "Curators", query: { ...ALL, role: "curator" } },
+  { id: "admins", label: "Admins", query: { ...ALL, role: "admin" } },
+  { id: "suspended", label: "Suspended", query: { ...ALL, status: "suspended" } },
+] as const satisfies readonly { id: string; label: string; query: UsersQuery }[];
 
 type Overview = { users: AdminUserListResponse; totals: number[] };
 
@@ -39,9 +40,10 @@ export function AdminHome({ me }: { me: MeResponse }) {
   const [overview, retry] = useLoad(loadOverview);
   return (
     <div className={styles.view} data-testid="admin-home">
+      <h1>Accounts</h1>
       <p className="lede">
-        Accounts on healthEat. Grant or revoke Curator and Admin, suspend or reactivate an account,
-        or delete it with the same cascade as a self-delete.
+        Grant or revoke Curator and Admin, suspend or reactivate an account, or delete it with the
+        same cascade as a self-delete.
       </p>
       {overview.kind === "loading" ? (
         <p className={styles.status} role="status">
@@ -66,8 +68,8 @@ function Accounts({ data, self }: { data: Overview; self: string }) {
         <ul className={styles.tiles}>
           {COUNTS.map((c, i) => (
             <li key={c.id} className={styles.tile} data-testid={`count-${c.id}`}>
-              <strong>{totals[i]}</strong>{" "}
-              <Link href={usersHref(c.query)}>{totals[i] === 1 ? c.one : c.many}</Link>
+              {/* Label first, then the count (v2 UI design); the label links into the filtered list. */}
+              <Link href={usersHref(c.query)}>{c.label}</Link> <strong>{totals[i]}</strong>
             </li>
           ))}
         </ul>
