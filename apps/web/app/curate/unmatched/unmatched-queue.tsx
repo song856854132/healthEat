@@ -178,7 +178,7 @@ function Results({
       <p className={styles.sub} data-testid="unmatched-total">
         {data.total} phrase{data.total === 1 ? "" : "s"}
       </p>
-      <p className={styles.srOnly} role="status" data-testid="unmatched-announce">
+      <p className="sr-only" role="status" data-testid="unmatched-announce">
         {announcement}
       </p>
       {mappable && dictionary.kind === "error" ? (
@@ -416,7 +416,7 @@ function TokenRow({
         <div className={styles.queueActions}>
           <form className={styles.mapForm} onSubmit={onMap} noValidate>
             <label htmlFor={`${id}-allergen`}>
-              Allergen<span className={styles.srOnly}> for {token.token}</span>
+              Allergen<span className="sr-only"> for {token.token}</span>
             </label>
             <select
               id={`${id}-allergen`}

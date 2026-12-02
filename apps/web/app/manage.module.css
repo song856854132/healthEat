@@ -1,5 +1,5 @@
 /* Curator and Admin pages and Homes (T21). Colours come from the tokens in globals.css (--ink, --paper,
-   --line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
+   --line, --control-line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
 
 /* The same width as the other wide views (home.module.css, foods.module.css). */
 .wide {
@@ -139,7 +139,7 @@
   font: inherit;
   font-weight: 400;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
@@ -280,7 +280,7 @@
 .mapForm select {
   font: inherit;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
@@ -292,12 +292,12 @@
   margin-top: 8px;
 }
 
-/* Read by screen readers only: gives each row's allergen select a name of its own (T35). */
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+/* Phone widths (T34): tab and pager links are 44px targets. */
+@media (max-width: 600px) {
+  .tabs a,
+  .pager a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
