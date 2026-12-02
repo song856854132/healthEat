@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { LogEntryCreateInput, MAX_LOG_GRAMS, MEALS } from "@healtheat/shared";
 import type { AllergenAlert, LogEntryView, Meal } from "@healtheat/shared";
+import { useAuth } from "../../auth-context";
 import { logFood } from "../../lib/foods";
 import { MEAL_LABELS, formatLogDate, mealForHour, newRequestId } from "../../lib/logs";
 import { formatAmount } from "../../lib/nutrients";
@@ -25,25 +26,34 @@ type Outcome =
  * today in the member's time zone (the API's default), or to `date` when the visit started from that
  * day's log (backfill; a date after today is refused by the API with date_in_future). The alerts a log
  * returns go to `onLogged`: Details shows them at the top of its "Log this food" section. `onAttempt`
- * marks the start of each attempt that reaches the API.
+ * marks the start of each attempt, refused here or sent. `describedBy` names the warning above the
+ * form, so the Log button reads it out.
  */
 export function LogForm({
   fdcId,
   grams,
   date,
+  describedBy,
   onAttempt,
   onLogged,
 }: {
   fdcId: number;
   grams: number;
   date?: string;
+  describedBy?: string;
   onAttempt: () => void;
   onLogged: (alerts: AllergenAlert[]) => void;
 }) {
   const [meal, setMeal] = useState<Meal>(() => mealForHour(new Date().getHours()));
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // What the last attempt said, for the account that made it: after a sign-in as someone else in
+  // another tab it is not shown (a sign-out keeps it, so the log-in prompt stays).
+  const { me } = useAuth();
+  const viewer = me?.user.username ?? null;
+  const [said, setSaid] = useState<{ outcome: Outcome; by: string | null } | null>(null);
+  const outcome = said && (viewer === null || said.by === viewer) ? said.outcome : null;
+  const setOutcome = (o: Outcome | null) => setSaid(o ? { outcome: o, by: viewer } : null);
   // One id per log (#51): a tap repeated after a lost answer sends the same id, so the API writes the
   // entry once. A new id after a success, a conflict, or any change to what is being logged.
   const requestId = useRef<string | undefined>(undefined);
@@ -54,6 +64,7 @@ export function LogForm({
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    onAttempt();
     if (!(grams >= MIN_GRAMS)) {
       setOutcome({
         kind: "error",
@@ -82,7 +93,6 @@ export function LogForm({
     busy.current = true;
     setPending(true);
     setOutcome(null);
-    onAttempt();
     const result = await logFood(parsed.data);
     busy.current = false;
     setPending(false);
@@ -117,6 +127,7 @@ export function LogForm({
         className={styles.primary}
         disabled={pending}
         aria-busy={pending || undefined}
+        aria-describedby={describedBy}
       >
         {pending ? "Logging…" : grams > 0 ? `Log ${formatAmount(grams)} g` : "Log this"}
       </button>

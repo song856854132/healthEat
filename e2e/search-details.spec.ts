@@ -10,6 +10,7 @@ import {
 } from "../packages/shared/src/index";
 import type { LocalStats } from "../packages/shared/src/index";
 import { randomUUID } from "node:crypto";
+import { mockSession } from "./role-mocks";
 
 // Lane B (T24): /search?q=&dataType=&page= and /food/[fdcId] in a real browser. The first spec goes
 // through the real stack to USDA FoodData Central (the rubric requires Search and Details to hit a
@@ -393,6 +394,10 @@ test("details for a member: the form first, the avoided allergen above Log, and 
   const warnBox = await warning.boundingBox();
   const logBox = await page.getByRole("button", { name: "Log 28 g" }).boundingBox();
   expect(warnBox && logBox && warnBox.y < logBox.y).toBe(true);
+  // A screen reader reaching Log hears it too.
+  await expect(page.getByRole("button", { name: "Log 28 g" })).toHaveAccessibleDescription(
+    "Contains Milk, which you avoid.",
+  );
 
   await expect(page.getByTestId("local-week")).toHaveText(
     "Logged 3 times in the last 7 days by 2 members.",
@@ -442,6 +447,94 @@ test("details for a member: the form first, the avoided allergen above Log, and 
   await expect(page.getByTestId("log-signed-out")).toBeVisible();
   await expect(page.getByLabel("Meal")).toHaveValue("dinner");
   await expect(page.getByTestId("local-mine")).toHaveCount(0);
+});
+
+// The warning above Log is the page's safety promise: a settings read that fails is said, never
+// shown as "nothing avoided", and Check again reads it once more.
+test("details for a member: a failed allergen settings read is said, and Check again warns", async ({
+  page,
+}) => {
+  const reg = await page.request.post("/api/auth/register", { data: makeAccount("mfail") });
+  expect(reg.status(), await reg.text()).toBe(201);
+  let settingsUp = false;
+  await page.route("**/api/users/me/allergens", (route) =>
+    settingsUp
+      ? route.fulfill({
+          json: UserAllergensResponse.parse({
+            allergens: [{ key: "milk", displayName: "Milk", mode: "avoid", weeklyThreshold: null }],
+          }),
+        })
+      : route.fulfill({ status: 503, json: { error: "database_unavailable" } }),
+  );
+  await page.route("**/api/foods/2001", (route) => route.fulfill({ json: details() }));
+  await page.goto("/food/2001");
+  const unknown = page.getByTestId("avoid-unknown");
+  await expect(unknown).toContainText("Could not check your allergen settings", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("avoid-warning")).toHaveCount(0);
+  settingsUp = true;
+  await unknown.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByTestId("avoid-warning")).toHaveText("Contains Milk, which you avoid.");
+  await expect(unknown).toHaveCount(0);
+});
+
+// Signed in as someone else in another tab: this tab's last log answer and the earlier member's own
+// grams are not shown to the new account.
+test("details: another account in another tab drops the last log's answer and the earlier grams", async ({
+  page,
+}) => {
+  await mockSession(page, { username: "acct_a", roles: ["member"], activeRole: "member" });
+  let viewer = "acct_a";
+  await page.route("**/api/foods/2001", (route) =>
+    route.fulfill({
+      json: details({
+        localStats: {
+          logCount7d: 3,
+          memberCount7d: 2,
+          publicLoggers: [],
+          myGrams7d: viewer === "acct_a" ? 28 : 0,
+        },
+      }),
+    }),
+  );
+  await page.route("**/api/users/me/logs", (route) =>
+    route.fulfill({
+      status: 201,
+      json: LogEntryCreated.parse({
+        entry: {
+          id: "6560f0f0f0f0f0f0f0f0f0f2",
+          date: "2026-11-17",
+          meal: "lunch",
+          fdcId: 2001,
+          description: "Mock cheddar",
+          grams: 28,
+          source: "search",
+          confidence: 1,
+          createdAt: FETCHED_AT,
+        },
+        alerts: [details().allergens[0]],
+      }),
+    }),
+  );
+  await page.goto("/food/2001");
+  await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 28 g in all.", {
+    timeout: 30_000,
+  });
+  await page.getByRole("button", { name: "Log 28 g" }).click();
+  await expect(page.getByTestId("log-done")).toBeVisible();
+  await expect(page.getByTestId("log-alert")).toBeVisible();
+
+  // Another tab signs in as acct_b; this tab learns it when it gets focus again.
+  viewer = "acct_b";
+  await mockSession(page, { username: "acct_b", roles: ["member"], activeRole: "member" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("local-mine")).toHaveText(
+    "You have not logged it in your last 7 days.",
+    { timeout: 30_000 },
+  );
+  await expect(page.getByTestId("log-done")).toHaveCount(0);
+  await expect(page.getByTestId("log-alert")).toHaveCount(0);
 });
 
 // #51: the API writes one entry per requestId, so a tap repeated after a lost answer must reuse it,
