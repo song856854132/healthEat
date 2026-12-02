@@ -63,7 +63,7 @@ export default function LoginPage() {
           {pending ? "Logging in…" : "Log in"}
         </button>
         <p className="form-footer">
-          New here? <Link href="/register">Create an account</Link>
+          No account yet? <Link href="/register">Register</Link>
         </p>
       </form>
     </main>

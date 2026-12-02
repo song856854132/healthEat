@@ -14,13 +14,13 @@ test("register, see the nav, log out and log back in through the pages", async (
   baseURL,
 }) => {
   await page.goto("/register");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Register");
 
   // Client-side validation stops a bad form before it reaches the API.
   await page.getByLabel("Username").fill("No Spaces!");
   await page.getByLabel("Email").fill("not-an-email");
   await page.getByLabel("Password").fill("short");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
   await expect(page.locator("#field-username-error")).toContainText("lowercase letters");
   await expect(page.locator("#field-email-error")).toHaveText("Enter a valid email address.");
   await expect(page.locator("#field-password-error")).toContainText("at least 10 characters");
@@ -29,7 +29,7 @@ test("register, see the nav, log out and log back in through the pages", async (
   await page.getByLabel("Username").fill(account.username);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
 
   await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
   await expect(page.getByTestId("nav-username")).toHaveText(account.username);
@@ -50,7 +50,7 @@ test("register, see the nav, log out and log back in through the pages", async (
     await other.getByLabel("Username").fill(account.username);
     await other.getByLabel("Email").fill(`dup_${account.email}`);
     await other.getByLabel("Password").fill(account.password);
-    await other.getByRole("button", { name: "Create account" }).click();
+    await other.getByRole("button", { name: "Register" }).click();
     await expect(other.locator("#field-username-error")).toHaveText("That username is taken.", {
       timeout: 30_000,
     });
@@ -232,11 +232,14 @@ test("a 2xx login answer that is not an account shows an error instead of crashi
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
 });
 
-test.describe("browser time zone", () => {
-  // Headless Chromium reports UTC by default; the fallback only shows from another zone.
+test.describe("time zone", () => {
+  // Headless Chromium reports UTC by default; set another zone so the prefill is visible.
   test.use({ timezoneId: "America/New_York" });
 
-  test("a time zone the API rejects falls back to UTC instead of blocking registration", async ({
+  // v2 UI design (T41): the time zone is a field, filled in with the browser's zone; a zone this
+  // browser does not know is refused on the field, and one only the API refuses becomes UTC in plain
+  // sight, never behind the visitor's back.
+  test("Register fills in the browser's time zone, refuses an unknown one on the field, and sends the one chosen", async ({
     page,
   }) => {
     const acct = makeAccount("tz");
@@ -246,7 +249,7 @@ test.describe("browser time zone", () => {
       sent.push((route.request().postDataJSON() as { timezone: string }).timezone);
       if (!first) return route.continue();
       first = false;
-      // What the API answers when its ICU does not know a zone the browser reported.
+      // What the API answers when its runtime does not know a zone the browser offered.
       return route.fulfill({
         status: 400,
         json: {
@@ -255,14 +258,84 @@ test.describe("browser time zone", () => {
         },
       });
     });
+    // The server renders the page in its own zone and the browser's is filled in after hydrating,
+    // so React must report no mismatch: in words under next dev, as a minified error code (418, 423,
+    // 425) in the production build the preview serves.
+    const hydration: string[] = [];
+    const mismatch = (t: string) =>
+      /hydrat|react\.dev\/errors\/(418|423|425)|error #(418|423|425)/i.test(t);
+    page.on("console", (m) => {
+      if (m.type() === "error" && mismatch(m.text())) hydration.push(m.text());
+    });
+    page.on("pageerror", (e) => {
+      if (mismatch(e.message)) hydration.push(e.message);
+    });
     await page.goto("/register");
+    const zone = page.getByLabel("Time zone");
+    await expect(zone).toHaveValue("America/New_York", { timeout: 30_000 });
+    await expect(zone).toHaveAccessibleDescription("Your day starts at midnight here.");
+    // The field offers the suggestions, UTC among them though the browser's own list leaves it out.
+    await expect(zone).toHaveAttribute("list", "timezone-options");
+    await expect(page.locator("#timezone-options option[value='UTC']")).toHaveCount(1);
+    await expect(page.locator("#timezone-options option[value='America/New_York']")).toHaveCount(1);
     await page.getByLabel("Username").fill(acct.username);
     await page.getByLabel("Email").fill(acct.email);
     await page.getByLabel("Password").fill(acct.password);
-    await page.getByRole("button", { name: "Create account" }).click();
+
+    // Empty, then not a zone at all: refused before any request.
+    await zone.fill("");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(page.locator("#field-timezone-error")).toHaveText("Enter a time zone.");
+    const unknown =
+      "healthEat does not know this time zone. Use a name from the suggestions, like Europe/London.";
+    await zone.fill("Mars/Olympus");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(page.locator("#field-timezone-error")).toHaveText(unknown);
+    await expect(zone).toHaveAttribute("aria-invalid", "true");
+    // Intl takes abbreviations and offsets, and would save "EST" as America/Panama (no daylight
+    // saving): refused too.
+    for (const typed of ["EST", "+05:30"]) {
+      await zone.fill(typed);
+      await page.getByRole("button", { name: "Register" }).click();
+      await expect(page.locator("#field-timezone-error"), typed).toHaveText(unknown);
+    }
+    expect(sent).toEqual([]);
+
+    // The browser's zone, refused by the API: its suggestions would offer that zone again, so UTC
+    // is filled in and the field says so; nothing is sent until the visitor presses Register again.
+    await zone.fill("America/New_York");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(page.locator("#field-timezone-error")).toHaveText(
+      "healthEat does not know America/New_York. UTC is filled in instead: press Register to use it, or pick another zone.",
+      { timeout: 30_000 },
+    );
+    await expect(zone).toHaveValue("UTC");
+    // Focus moves to the field, so a screen reader reads the new value and the message.
+    await expect(zone).toBeFocused();
+    expect(sent).toEqual(["America/New_York"]);
+    await expect(page.getByTestId("nav-username")).toHaveCount(0);
+
+    // Another zone goes through, and the account keeps it; the UTC message goes once it is replaced.
+    await zone.fill("Europe/London");
+    await expect(page.locator("#field-timezone-error")).toHaveCount(0);
+    await page.getByRole("button", { name: "Register" }).click();
     await expect(page.getByTestId("nav-username")).toHaveText(acct.username, { timeout: 30_000 });
-    expect(sent).toEqual(["America/New_York", "UTC"]);
+    expect(sent).toEqual(["America/New_York", "Europe/London"]);
+    const profile = await page.request.get("/api/users/me/profiles/member");
+    expect(((await profile.json()) as { timezone: string }).timezone).toBe("Europe/London");
+    expect(hydration).toEqual([]);
   });
+});
+
+test("Log in and Register link to each other in the design's words", async ({ page }) => {
+  await page.goto("/login");
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: "Register" }).click();
+  await expect(page).toHaveURL(/\/register$/, { timeout: 30_000 });
+  await expect(main.locator(".form-footer")).toHaveText("Already registered? Log in");
+  await main.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login$/, { timeout: 30_000 });
+  await expect(main.locator(".form-footer")).toHaveText("No account yet? Register");
 });
 
 test("Enter during the redirect after registering sends no second registration", async ({

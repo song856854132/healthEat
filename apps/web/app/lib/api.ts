@@ -86,14 +86,12 @@ export async function logout(): Promise<{ ok: true } | { ok: false; message: str
   }
 }
 
-export type AuthResult =
-  { ok: true; me: MeResponse } | { ok: false; errors: FormErrors; invalidPaths: string[] };
+export type AuthResult = { ok: true; me: MeResponse } | { ok: false; errors: FormErrors };
 
 /**
  * POST a JSON body; resolves to the account on success or the mapped form errors. Never rejects.
  * `knownFields` are the inputs the form renders; errors for any other path go to the form-level
- * message so they are never silently dropped. `invalidPaths` lists every path a 400
- * validation_error named, so a caller can retry with a corrected value.
+ * message so they are never silently dropped.
  */
 export async function postAuth(
   path: "/api/auth/register" | "/api/auth/login",
@@ -103,7 +101,6 @@ export async function postAuth(
   const fail = (form: string): AuthResult => ({
     ok: false,
     errors: { form, fields: {} },
-    invalidPaths: [],
   });
   let res: Response;
   try {
@@ -122,18 +119,7 @@ export async function postAuth(
     return parsed.success ? { ok: true, me: parsed.data } : fail(BAD_RESPONSE);
   }
   const parsed = (await res.json().catch(() => ({}))) as ErrorBody;
-  return {
-    ok: false,
-    errors: mapApiError(res.status, parsed, knownFields),
-    invalidPaths: validationPaths(parsed),
-  };
-}
-
-function validationPaths(body: ErrorBody): string[] {
-  if (body.error !== "validation_error" || !Array.isArray(body.details)) return [];
-  return (body.details as { path?: unknown }[])
-    .map((d) => d.path)
-    .filter((p): p is string => typeof p === "string");
+  return { ok: false, errors: mapApiError(res.status, parsed, knownFields) };
 }
 
 /** "too many attempts, try again in 3 minutes" -> "Too many attempts, try again in 3 minutes." */
@@ -152,7 +138,7 @@ export function mapApiError(
   const other: string[] = [];
   const put = (path: string, message: string) => {
     if (knownFields.includes(path)) fields[path] ??= message;
-    else other.push(path === "timezone" ? `Time zone: ${message}` : message);
+    else other.push(message);
   };
 
   switch (body.error) {
