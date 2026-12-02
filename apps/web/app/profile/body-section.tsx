@@ -13,7 +13,7 @@ import type { MemberProfileView } from "@healtheat/shared";
 import { useAuth } from "../auth-context";
 import { Field, SelectField } from "../field";
 import { getMemberProfile, updateMemberProfile } from "../lib/account";
-import { browserTimeZone } from "../lib/form";
+import { browserTimeZone, knownTimeZones } from "../lib/form";
 import { useLoad } from "../use-load";
 import { scrollToProfileAnchor } from "./anchor";
 import { confirmSession } from "./session";
@@ -104,15 +104,6 @@ function meterBasis(p: MemberProfileView): string {
   if ((p.sex === "female" || p.sex === "male") && p.birthYear && p.heightCm && p.weightKg)
     return "Home’s calorie meter uses a band computed from these details and your activity level.";
   return "To see the calorie meter on Home, choose female or male and add your birth year, height and weight, or set your own band.";
-}
-
-/** Every IANA zone this browser knows, for the time zone suggestions (empty where unsupported). */
-function knownTimeZones(): string[] {
-  try {
-    return Intl.supportedValuesOf("timeZone");
-  } catch {
-    return [];
-  }
 }
 
 export function BodySection({ username }: { username: string }) {
