@@ -140,10 +140,12 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   await page.goto("/");
   const strip = page.getByTestId("alert-strip");
   await expect(strip).toContainText("Soy detected today in", { timeout: 30_000 });
-  await expect(strip.getByRole("link")).toHaveAttribute("href", `/food/${chocolate.fdcId}`);
+  // The strip also links to today's log; the food's own link names it.
+  await expect(strip.locator(`a[href="/food/${chocolate.fdcId}"]`)).toHaveCount(1);
   await expect(page.getByTestId("band-header")).toContainText("1 of 7 days logged");
-  await expect(page.getByTestId("calorie-status")).toBeVisible();
-  await expect(page.getByTestId("target-basis")).not.toContainText("adult reference");
+  // The meter counts today's log ("so far"), not the "Nothing logged today yet" state.
+  await expect(page.getByTestId("calorie-status")).toContainText("so far");
+  await expect(page.getByTestId("target-basis")).toContainText("Targets for your sex and age band");
 
   // Close the gap offers foods for the lowest band, as the summary says.
   const before = await summary(page.request);
@@ -153,13 +155,12 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   expect(low.length, "a single chocolate bar leaves some band low").toBeGreaterThan(0);
   const gapBand = low[0];
   const gap = page.getByTestId("close-the-gap");
-  await expect(gap.getByRole("heading", { level: 2 })).toContainText(
-    `Close the gap: ${gapBand.name}`,
-  );
+  await expect(gap.getByRole("heading", { level: 2 })).toHaveText("Close the gap");
+  await expect(gap.getByTestId("gap-lead")).toContainText(`${gapBand.name} was low this week`);
   const suggestion = gap.getByTestId("gap-foods").getByRole("link").first();
   await expect(suggestion).toBeVisible({ timeout: 30_000 });
   const href = (await suggestion.getAttribute("href")) ?? "";
-  const gapFdcId = Number(href.replace("/food/", ""));
+  const gapFdcId = Number(/\/food\/(\d+)/.exec(href)?.[1]);
   expect(gapFdcId).toBeGreaterThan(0);
   const gapFood = ((await suggestion.textContent()) ?? "").trim();
   expect(gapFood.length).toBeGreaterThan(0);
@@ -178,10 +179,16 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   expect(after.today).toBe(before.today);
   expect(after.loggedDays).toBe(1);
 
-  // Today's log lists both entries.
+  // Today's log lists both entries, each linking to its food.
   await page.goto("/log");
-  await expect(page.getByText(chocolate.description, { exact: false }).first()).toBeVisible({
-    timeout: 30_000,
-  });
-  await expect(page.getByText(gapFood, { exact: false }).first()).toBeVisible();
+  const entries = page.getByTestId("log-entry");
+  await expect(entries).toHaveCount(2, { timeout: 30_000 });
+  for (const fdcId of [chocolate.fdcId, gapFdcId])
+    await expect(entries.locator(`a[href="/food/${fdcId}"]`)).toHaveCount(1);
+});
+
+// The preview database is shared: each run deletes the account it made (logs, settings and profiles
+// go with it, T5's cascade), so the public feed and the Curator queue are not filled by test runs.
+test.afterEach(async ({ page }) => {
+  await page.request.delete("/api/users/me").catch(() => undefined);
 });
