@@ -170,7 +170,7 @@ test("a long username and email wrap on a small phone, and Email keeps its width
   page,
 }) => {
   const long = account("university_student_2026x", {
-    email: "a.very.long.mailbox.name.for.layout@example-mail.com",
+    email: "a.very.long.mailbox.name.for.the.layout.check@example.com",
   });
   await asAdmin(page, [long, ...structuredClone(ACCOUNTS)]);
   await page.setViewportSize({ width: 360, height: 800 });
