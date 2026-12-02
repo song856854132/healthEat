@@ -57,7 +57,7 @@ button {
   font: inherit;
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -118,14 +118,14 @@ a {
 .role-switch select {
   font: inherit;
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
 }
 .button-link {
   padding: 6px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   text-decoration: none;
 }
@@ -149,7 +149,7 @@ a {
 .field select {
   font: inherit;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -236,28 +236,19 @@ button[aria-busy="true"] {
 
 /* ---- T34: controls you can see and reach (v2 UI design, change list) ---------------------------- */
 
-/* Control borders: the darker --control-line, so each input, select and button can be told from the
-   paper. Rules and section outlines keep --line. */
-button,
-.button-link,
-.role-switch select,
-.field input,
-.field textarea,
-.field select {
-  border-color: var(--control-line);
-}
-/* An invalid field keeps its danger border. */
-.field input[aria-invalid="true"],
-.field textarea[aria-invalid="true"],
-.field select[aria-invalid="true"] {
-  border-color: var(--danger);
-}
+/* Control borders use the darker --control-line in their own rules above (button, .role-switch select,
+   .button-link, .field); rules and section outlines keep --line. */
 
 /* Focus: a 2px ink outline, 2px out, on every control. :focus-visible leaves it off a button or link
-   clicked with the mouse; text fields, selects and text areas show it on a click too, as browsers do. */
+   clicked with the mouse; text fields, selects and text areas show it on a click too, as browsers do.
+   A status message the page moves focus to so it is announced (role="status", tabindex="-1") is not
+   a control and gets no ring. */
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+[role="status"][tabindex="-1"]:focus-visible {
+  outline: none;
 }
 
 /* Phone widths: every control and every link that acts like one is at least 44px tall, and main
@@ -268,8 +259,12 @@ button,
   }
   button,
   .button-link,
-  select,
-  input:not([type="radio"]):not([type="checkbox"]):not([type="file"]) {
+  select {
+    min-height: 44px;
+  }
+  /* Its own rule, so a browser without :where() drops only this one. :where keeps it at element
+     specificity, so a page module can still size its own inputs. */
+  input:where(:not([type="radio"], [type="checkbox"], [type="file"])) {
     min-height: 44px;
   }
   .button-link,
@@ -279,7 +274,10 @@ button,
     align-items: center;
     min-height: 44px;
   }
+  /* Its own row, already as tall as the 44px links it holds, so the header does not grow when the
+     session check resolves. */
   .nav-session {
     width: 100%;
+    min-height: 44px;
   }
 }

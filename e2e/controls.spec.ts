@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+// From source, not "@healtheat/shared": the preview's Playwright job does not build dist/.
+import { FoodSearchResponse } from "../packages/shared/src/index";
 import { makeAccount } from "./helpers";
 
 // T34: controls you can see and reach, app-wide (v2 UI design, change list): a darker border for
@@ -50,12 +52,13 @@ test("inputs and buttons have the darker control border; section outlines keep t
   );
 });
 
-test("keyboard focus draws a 2px outline on controls; a mouse click on a button draws none", async ({
+test("keyboard focus draws a 2px outline on controls; a mouse press on a button draws none", async ({
   page,
 }) => {
   await page.goto("/login");
+  // The privacy notice renders after mount, so the app has hydrated from here on.
+  await expect(page.getByRole("button", { name: "Got it" })).toBeVisible({ timeout: 30_000 });
   const username = page.getByLabel("Username");
-  await expect(username).toBeVisible({ timeout: 30_000 });
   await username.focus();
   await page.keyboard.press("Tab"); // to Password, by keyboard
   const password = page.getByLabel("Password");
@@ -63,9 +66,22 @@ test("keyboard focus draws a 2px outline on controls; a mouse click on a button 
   expect(await style(password, "outlineStyle")).toBe("solid");
   expect(await style(password, "outlineWidth")).toBe("2px");
 
+  // A button reached by keyboard gets the ring too.
+  await page.keyboard.press("Tab");
   const submit = page.getByRole("button", { name: "Log in" });
-  await submit.click();
+  await expect(submit).toBeFocused();
+  expect(await style(submit, "outlineStyle")).toBe("solid");
+  expect(await style(submit, "outlineWidth")).toBe("2px");
+
+  // A mouse press focuses the button with no ring. Released off the button, so nothing is submitted.
+  await page.locator("h1").click();
+  const box = (await submit.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(submit).toBeFocused();
   expect(await style(submit, "outlineStyle")).toBe("none");
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
 });
 
 test.describe("on a phone", () => {
@@ -105,7 +121,11 @@ test.describe("on a phone", () => {
     await page.goto("/");
     const bar = page.getByTestId("log-bar");
     await expect(bar).toBeVisible({ timeout: 30_000 });
-    for (const el of [bar.getByRole("searchbox"), bar.getByRole("button", { name: "Search" })])
+    for (const el of [
+      bar.getByRole("searchbox"),
+      bar.getByRole("button", { name: "Search" }),
+      page.getByTestId("log-bar-photo"),
+    ])
       expect(await height(el)).toBeGreaterThanOrEqual(44);
   });
 
@@ -119,5 +139,56 @@ test.describe("on a phone", () => {
       page.getByRole("button", { name: "Search" }),
     ])
       expect(await height(el)).toBeGreaterThanOrEqual(44);
+  });
+
+  test("the nav row does not grow when the session check resolves", async ({ page }) => {
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/auth/me", async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto("/login");
+    const row = page.locator(".nav-session");
+    await expect(row).toBeAttached({ timeout: 30_000 });
+    const before = await height(row);
+    release();
+    await expect(
+      page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Register" }),
+    ).toBeVisible({ timeout: 30_000 });
+    expect(await height(row)).toBe(before);
+  });
+
+  test("each search result's Log this is at least 44px tall", async ({ page }) => {
+    await page.route("**/api/foods/search?*", (route) =>
+      route.fulfill({
+        json: FoodSearchResponse.parse({
+          query: "banana",
+          dataType: null,
+          page: 1,
+          pageSize: 25,
+          totalPages: 1,
+          totalHits: 1,
+          foods: [
+            {
+              fdcId: 2001,
+              description: "Mock banana",
+              dataType: "Foundation",
+              brandOwner: null,
+              ingredientsText: null,
+              nutrients: [{ nutrientId: 1008, name: "Energy", unit: "kcal", amountPer100g: 89 }],
+            },
+          ],
+          cached: true,
+          fetchedAt: "2026-11-26T12:00:00.000Z",
+        }),
+      }),
+    );
+    await page.goto("/search?q=banana");
+    const log = page.getByRole("link", { name: "Log this" });
+    await expect(log).toBeVisible({ timeout: 30_000 });
+    expect(await height(log)).toBeGreaterThanOrEqual(44);
   });
 });

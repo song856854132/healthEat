@@ -1,5 +1,5 @@
 /* Curator and Admin pages and Homes (T21). Colours come from the tokens in globals.css (--ink, --paper,
-   --line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
+   --line, --control-line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
 
 /* The same width as the other wide views (home.module.css, foods.module.css). */
 .wide {
