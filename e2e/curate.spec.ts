@@ -301,6 +301,9 @@ test("Save never writes back an entry another Curator changed after the page ope
 
   await page.goto("/curate/allergens/milk");
   await expect(phrases(page, "synonyms")).toHaveText(["whey", "casein"], { timeout: 30_000 });
+  // This Curator adds a synonym and types another without adding it.
+  await addPhrases(page, "synonyms", "lactalbumin");
+  await page.getByLabel("Add a synonym").fill("ghee");
   // Meanwhile another Curator adds a synonym to the same entry.
   dictionary.allergens[1].synonyms.push("lactose");
   await page.getByLabel("Name", { exact: true }).fill("Milk (dairy)");
@@ -309,8 +312,10 @@ test("Save never writes back an entry another Curator changed after the page ope
     "changed since you opened it",
   );
   expect(puts).toEqual([]);
-  // The form now shows the entry as stored, so saving again keeps the other Curator's synonym.
+  // The form now shows the entry as stored, so saving again keeps the other Curator's synonym, and
+  // what this Curator added waits in the Add box rather than being lost.
   await expect(phrases(page, "synonyms")).toHaveText(["whey", "casein", "lactose"]);
+  await expect(page.getByLabel("Add a synonym")).toHaveValue("lactalbumin, ghee");
 });
 
 test("a phrase with punctuation the matcher splits ingredients on is refused, and so is the key new", async ({
@@ -415,6 +420,85 @@ test("the editor's phrase chips: add with Enter or Add, refuse a repeat, remove 
   // No page scrolls sideways at phone width.
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+// The Add box refuses what could never match before anything is sent, and keeps what was typed.
+test("the Add box: commas alone, phrases the matcher cannot read, a synonym an exclude phrase would hide, a pasted list", async ({
+  page,
+}) => {
+  const dictionary = structuredClone(DICTIONARY);
+  dictionary.allergens[1].synonyms = Array.from({ length: 10 }, (_, i) => `milk part ${i + 1}`);
+  await asCurator(page, dictionary);
+  const writes: string[] = [];
+  await page.route(`**/api/allergens/${MILK_ID}`, (route) => {
+    writes.push(route.request().method());
+    return route.fallback();
+  });
+  await page.goto("/curate/allergens/milk");
+  const synonyms = phrases(page, "synonyms");
+  await expect(synonyms).toHaveCount(8, { timeout: 30_000 });
+  const box = page.getByLabel("Add a synonym");
+  const error = page.locator("#field-synonyms-error");
+
+  // Adding to a collapsed list shows them all, so the new chip is in sight.
+  await addPhrases(page, "synonyms", "whey");
+  await expect(synonyms).toHaveCount(11);
+  await expect(synonyms.last()).toHaveText("whey");
+  await expect(page.getByTestId("phrases-synonyms").getByText(/^Showing/)).toHaveCount(0);
+
+  // Commas alone add nothing and say nothing.
+  await box.fill(", ,");
+  await box.press("Enter");
+  await expect(error).toHaveCount(0);
+  await expect(box).toHaveValue("");
+
+  // Too long, or nothing the matcher reads: refused, announced, and the text stays.
+  await addPhrases(page, "synonyms", "x".repeat(81));
+  await expect(error).toHaveText("Each phrase is at most 80 characters.");
+  await expect(error).toHaveAttribute("role", "alert");
+  await expect(box).toHaveValue("x".repeat(81));
+  await addPhrases(page, "synonyms", "®");
+  await expect(error).toContainText("has no letters or digits");
+  await expect(synonyms).toHaveCount(11);
+
+  // An exclude phrase that would hide a synonym (the matcher masks it first) is refused.
+  const excludes = await phrases(page, "excludePhrases").allTextContents();
+  await addPhrases(page, "excludePhrases", "whey");
+  await expect(page.locator("#field-excludePhrases-error")).toContainText(
+    "The exclude phrase “whey” hides the synonym “whey”",
+  );
+  await expect(phrases(page, "excludePhrases")).toHaveText(excludes);
+
+  // A list pasted one phrase per line keeps its lines apart.
+  await box.fill("");
+  await box.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "ghee\nwhey protein\ncurds");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(box).toHaveValue("ghee, whey protein, curds");
+  await box.press("Enter");
+  await expect(synonyms).toHaveCount(14);
+
+  // A long unbroken phrase wraps inside its chip at phone width; Remove stays one line.
+  await addPhrases(page, "synonyms", "y".repeat(80));
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  const lines = await page
+    .getByRole("button", { name: `Remove ${"y".repeat(80)}` })
+    .evaluate((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    });
+  expect(lines).toBe(1);
+  expect(writes).toEqual([]);
 });
 
 test("a Curator viewing as Member still opens the dictionary: pages admit by roles, not the view", async ({

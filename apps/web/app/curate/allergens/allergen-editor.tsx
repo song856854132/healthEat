@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { ALLERGEN_TIERS, AllergenCreateInput, AllergenUpdateInput } from "@healtheat/shared";
 import type { AllergenTier, AllergenView, RematchProgress } from "@healtheat/shared";
+import { useAuth } from "../../auth-context";
+import { confirmSession } from "../../profile/session";
 import { RoleGate } from "../../role-gate";
 import { Field } from "../../field";
 import {
@@ -93,12 +95,53 @@ const MAX_PHRASE_LENGTH = 80;
 /** Chips shown before "Show all". */
 const COLLAPSED = 8;
 
+const TOO_LONG = `Each phrase is at most ${MAX_PHRASE_LENGTH} characters.`;
+const TOO_MANY = `At most ${MAX_PHRASES} phrases.`;
+
+/** The matcher's form of a phrase (apps/api dictionary.ts `normalize`): lowercase words of a-z, 0-9. */
+function normalize(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * A synonym an exclude phrase hides, as the matcher masks ingredients (the API's `token_excluded`
+ * check on the unmatched queue): the exclude phrase's words appear whole inside the synonym's.
+ */
+function hiddenPair(
+  synonyms: readonly string[],
+  excludes: readonly string[],
+): [string, string] | null {
+  for (const ex of excludes) {
+    const e = normalize(ex);
+    if (!e) continue;
+    const hidden = synonyms.find((syn) => ` ${normalize(syn)} `.includes(` ${e} `));
+    if (hidden) return [hidden, ex];
+  }
+  return null;
+}
+
+const hiddenMessage = ([synonym, exclude]: [string, string]) =>
+  `The exclude phrase “${exclude}” hides the synonym “${synonym}”, so it could never match. Exclude a longer phrase (such as “${exclude} thistle”) or drop one of them.`;
+
 /** Why one phrase cannot go into `field`, or null when it can. */
 function phraseProblem(field: ListField, phrase: string): string | null {
-  if (phrase.length > MAX_PHRASE_LENGTH) return "Each phrase is at most 80 characters.";
+  if (phrase.length > MAX_PHRASE_LENGTH) return TOO_LONG;
+  if (!normalize(phrase))
+    return `“${phrase}” has no letters or digits the matcher reads (a to z, 0 to 9), so it could never match.`;
   if ((SPLIT_FIELDS as readonly string[]).includes(field) && SPLIT_PUNCTUATION.test(phrase))
     return `“${phrase}” has punctuation that ingredient labels are split at (; : . or brackets), so it cannot match inside one ingredient. Write the words without it.`;
   return null;
+}
+
+/** The phrases of `now` that `before` did not hold, as Add-box text. */
+function added(before: readonly string[], now: readonly string[]): string {
+  const held = new Set(before.map((p) => p.toLowerCase()));
+  return now.filter((p) => !held.has(p.toLowerCase())).join(", ");
 }
 
 /** The phrases of `text` that `list` does not hold yet (compared without case), in order. */
@@ -109,9 +152,8 @@ function newPhrases(list: readonly string[], text: string): string[] {
 
 /** zod's wording for a list field's issue, said in terms of the phrases the Curator typed. */
 function listMessage(path: readonly PropertyKey[], code: string, message: string): string {
-  if (path.length > 1)
-    return code === "too_big" ? "Each phrase is at most 80 characters." : message;
-  return code === "too_big" ? "At most 200 phrases." : message;
+  if (path.length > 1) return code === "too_big" ? TOO_LONG : message;
+  return code === "too_big" ? TOO_MANY : message;
 }
 
 // ---- new -----------------------------------------------------------------------------------------
@@ -289,6 +331,7 @@ function AllergenForm({
   onStale?: (stored: AllergenView) => void;
 }) {
   const router = useRouter();
+  const { me, recheck } = useAuth();
   const [values, setValues] = useState<Values>(() => toValues(allergen));
   const [drafts, setDrafts] = useState<Drafts>(NO_DRAFTS);
   const [errors, setErrors] = useState<Errors>({});
@@ -347,6 +390,12 @@ function AllergenForm({
       const split = body[field].find((phrase) => SPLIT_PUNCTUATION.test(phrase));
       if (split) found[field] ??= phraseProblem(field, split) ?? undefined;
     }
+    for (const field of LIST_FIELDS) {
+      const bad = body[field].find((phrase) => !normalize(phrase));
+      if (bad) found[field] ??= phraseProblem(field, bad) ?? undefined;
+    }
+    const hidden = hiddenPair(body.synonyms, body.excludePhrases);
+    if (hidden) found.excludePhrases ??= hiddenMessage(hidden);
     if (body.synonyms.length === 0 && body.descriptionKeywords.length === 0)
       found.synonyms ??= "Add at least one synonym or description keyword, or nothing will match.";
     if (Object.keys(found).length > 0 || !parsed.success) {
@@ -361,6 +410,12 @@ function AllergenForm({
     setPending(true);
     setErrors({});
     try {
+      // Every write acts on whatever account the session cookie names now: not another one.
+      const switched = await confirmSession(recheck, me?.user.username ?? "");
+      if (switched) {
+        setErrors({ form: switched });
+        return;
+      }
       if (allergen) {
         const fresh = await listAllergens();
         if (!fresh.ok) {
@@ -375,6 +430,14 @@ function AllergenForm({
           return;
         }
         if (!sameEntry(stored, allergen)) {
+          // The stored entry replaces the form; what this Curator added goes back into the Add
+          // boxes, so it is not lost (removals have to be made again).
+          const original = toValues(allergen);
+          setDrafts({
+            synonyms: added(original.synonyms, lists.synonyms),
+            descriptionKeywords: added(original.descriptionKeywords, lists.descriptionKeywords),
+            excludePhrases: added(original.excludePhrases, lists.excludePhrases),
+          });
           setValues(toValues(stored));
           onStale?.(stored);
           setErrors({ form: STALE });
@@ -413,7 +476,15 @@ function AllergenForm({
     onDraft: (text: string) => {
       setDrafts((d) => ({ ...d, [field]: text }));
       setError(field);
+      setSaved(null); // typed text is an edit: Save would send it
     },
+    // A phrase this list's partner would make unmatchable (synonyms against exclude phrases).
+    conflict:
+      field === "synonyms"
+        ? (phrase: string) => hiddenPair([phrase], values.excludePhrases)
+        : field === "excludePhrases"
+          ? (phrase: string) => hiddenPair(values.synonyms, [phrase])
+          : () => null,
     onChange: (phrases: string[]) => {
       set(field)(phrases);
       setError(field);
@@ -463,6 +534,10 @@ function AllergenForm({
                   value={t}
                   checked={values.tier === t}
                   onChange={() => set("tier")(t)}
+                  // Enter on a radio would save the form (implicit submission): it only chooses.
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.preventDefault();
+                  }}
                   aria-describedby={`tier-${t}-hint`}
                 />
                 <span>
@@ -539,6 +614,7 @@ function PhraseList({
   onDraft,
   onChange,
   onError,
+  conflict,
 }: {
   field: ListField;
   title: string;
@@ -551,25 +627,27 @@ function PhraseList({
   onDraft: (text: string) => void;
   onChange: (phrases: string[]) => void;
   onError: (message: string) => void;
+  conflict: (phrase: string) => [string, string] | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const id = `field-${field}`;
   const heading = `${field}-heading`;
-  const shown = expanded ? phrases : phrases.slice(0, COLLAPSED);
-  const article = /^[aeiou]/i.test(one) ? "an" : "a";
+  // An error may name a phrase behind "Show all": then all are shown.
+  const shown = expanded || error ? phrases : phrases.slice(0, COLLAPSED);
 
   function add() {
-    const text = draft.trim();
-    if (!text) {
+    const parsed = parsePhrases(draft);
+    if (parsed.length === 0) {
+      // Empty, or only commas and spaces: nothing to add.
+      onDraft("");
       inputRef.current?.focus();
       return;
     }
-    const fresh = newPhrases(phrases, text);
+    const fresh = newPhrases(phrases, draft);
     if (fresh.length === 0) {
-      const [first] = parsePhrases(text);
-      onError(`“${first ?? text}” is already in ${title.toLowerCase()}.`);
+      onError(`“${parsed[0]}” is already in ${title.toLowerCase()}.`);
       return;
     }
     for (const phrase of fresh) {
@@ -578,9 +656,14 @@ function PhraseList({
         onError(problem);
         return;
       }
+      const hides = conflict(phrase);
+      if (hides) {
+        onError(hiddenMessage(hides));
+        return;
+      }
     }
     if (phrases.length + fresh.length > MAX_PHRASES) {
-      onError("At most 200 phrases.");
+      onError(TOO_MANY);
       return;
     }
     onChange([...phrases, ...fresh]);
@@ -601,7 +684,8 @@ function PhraseList({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key !== "Enter") return;
+    // Enter that confirms an IME candidate is not an Add.
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault(); // Enter adds the phrase; it does not save the form
     add();
   }
@@ -617,9 +701,17 @@ function PhraseList({
       ) : (
         <ul ref={listRef} className={editor.chips} aria-labelledby={heading}>
           {shown.map((phrase, i) => (
-            <li key={phrase} className={editor.chip}>
+            <li key={`${i}:${phrase}`} className={editor.chip}>
               <span data-testid="phrase">{phrase}</span>
-              <button type="button" aria-label={`Remove ${phrase}`} onClick={() => remove(i)}>
+              <button
+                type="button"
+                aria-label={`Remove ${phrase}`}
+                onClick={() => remove(i)}
+                // A held Enter repeats: it must not remove the chips that slide into this place.
+                onKeyDown={(e) => {
+                  if (e.repeat) e.preventDefault();
+                }}
+              >
                 Remove
               </button>
             </li>
@@ -629,15 +721,22 @@ function PhraseList({
       {phrases.length > shown.length ? (
         <p className={editor.more}>
           Showing {shown.length} of {phrases.length}.{" "}
-          <button type="button" onClick={() => setExpanded(true)}>
+          <button
+            type="button"
+            onClick={() => {
+              setExpanded(true);
+              // This button goes: focus the first chip it revealed.
+              requestAnimationFrame(() =>
+                listRef.current?.querySelectorAll("button")[COLLAPSED]?.focus(),
+              );
+            }}
+          >
             Show all
           </button>
         </p>
       ) : null}
       <div className={`field ${editor.add}`}>
-        <label htmlFor={id}>
-          Add {article} {one}
-        </label>
+        <label htmlFor={id}>Add a {one}</label>
         <div className={editor.addRow}>
           <input
             ref={inputRef}
@@ -649,6 +748,21 @@ function PhraseList({
             value={draft}
             onChange={(e) => onDraft(e.target.value)}
             onKeyDown={onKeyDown}
+            // A pasted list with one phrase per line: one line box, so keep the lines as commas.
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text");
+              if (!/[\r\n]/.test(text)) return;
+              e.preventDefault();
+              const box = e.currentTarget;
+              const joined = text
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .join(", ");
+              const start = box.selectionStart ?? draft.length;
+              const end = box.selectionEnd ?? draft.length;
+              onDraft(draft.slice(0, start) + joined + draft.slice(end));
+            }}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${id}-error` : `${id}-hint`}
           />
@@ -657,7 +771,7 @@ function PhraseList({
           </button>
         </div>
         {error ? (
-          <p id={`${id}-error`} className="field-error">
+          <p id={`${id}-error`} className="field-error" role="alert">
             {error}
           </p>
         ) : (
@@ -689,6 +803,7 @@ function DeleteAllergen({
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const confirmed = typed.trim().toLowerCase() === allergen.key;
+  const { me, recheck } = useAuth();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -696,6 +811,13 @@ function DeleteAllergen({
     busy.current = true;
     setPending(true);
     setError(null);
+    const switched = await confirmSession(recheck, me?.user.username ?? "");
+    if (switched) {
+      setError(switched);
+      busy.current = false;
+      setPending(false);
+      return;
+    }
     const result = await deleteAllergen(allergen.id);
     // A 404 means another Curator deleted it first: the entry is gone either way.
     if (result.ok || result.failure.error === "allergen_not_found") {

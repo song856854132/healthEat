@@ -35,9 +35,6 @@
 .tier input {
   margin: 0;
 }
-.tier .hint {
-  margin: 0;
-}
 
 /* Phrase chips: each a pill with its phrase and a Remove; they wrap, never scroll sideways. */
 .chips {
@@ -54,16 +51,22 @@
   gap: 2px;
   max-width: 100%;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 12px;
   padding: 2px 2px 2px 10px;
   font-size: 0.9rem;
+}
+/* A long phrase wraps inside its own span; Remove keeps its width and stays on one line. */
+.chip span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .chip button {
+  flex: none;
+  white-space: nowrap;
   margin: 0;
   padding: 2px 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 12px;
   font-size: 0.8rem;
   text-decoration: underline;
 }
