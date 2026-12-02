@@ -118,7 +118,12 @@ async function mockLogPosts(
     const body = route.request().postDataJSON() as Record<string, unknown>;
     posts.push(body);
     const status = statuses.shift() ?? 201;
-    if (status !== 201) return route.fulfill({ status, json: { error: "database_unavailable" } });
+    // A 401 is the API's: the session ended. Anything else stands for a refusal or an outage.
+    if (status !== 201)
+      return route.fulfill({
+        status,
+        json: { error: status === 401 ? "unauthenticated" : "database_unavailable" },
+      });
     const all = Object.values(FOODS).flat();
     return route.fulfill({
       status: 201,
@@ -360,7 +365,9 @@ test("Cancel while the photo is analysed, a photo with nothing recognised, and a
   // the hanging answer would be left for the next photo; that case has its own test).
   await expect.poll(() => bodies.length, { timeout: 30_000 }).toBe(1);
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByTestId("photo-panel")).toContainText("Cancelled");
+  await expect(page.getByTestId("photo-panel")).toContainText(
+    "Cancelled. If the server had already started, the photo may still count toward today’s 20 photos.",
+  );
   await expect(page.getByTestId("photo-analysing")).toHaveCount(0);
 
   await page.getByTestId("photo-input").setInputFiles(file);
@@ -404,6 +411,23 @@ test("a log that fails part way keeps the rest for a retry with the same request
   await expect(page.getByTestId("photo-review")).toContainText("1 logged, 1 not", {
     timeout: 30_000,
   });
+  // The logged item collapses to what was logged; the failed one keeps its card, outlined in danger,
+  // and says it was not logged.
+  const [banana, oatMilk] = [0, 1].map((i) => page.getByTestId("photo-item").nth(i));
+  await expect(banana).toHaveAttribute("data-state", "logged");
+  await expect(banana).toHaveText("Mock banana, 120 g: logged.");
+  await expect(oatMilk).toHaveAttribute("data-state", "failed");
+  await expect(oatMilk.getByRole("alert")).toContainText("This item was not logged.");
+  // The token resolved to the rgb() form getComputedStyle reports.
+  const danger = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--danger)";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  expect(await oatMilk.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(danger);
   // Value: protects=the allergens of items logged before a part-way failure are named at once and
   //   still named after the retry; fails_when=the first try's alerts are dropped, so closing the panel
   //   leaves an avoided allergen in the log unnamed and the done message names only the retried items;
@@ -421,6 +445,44 @@ test("a log that fails part way keeps the rest for a retry with the same request
   expect(posts[2].fdcId).toBe(3001);
 });
 
+// Value: protects=a failed item keeps saying it was not logged while the member edits it, and an
+//   answer that never came says it may have been logged; fails_when=a grams edit clears the failure, or
+//   a lost answer claims "not logged" (inviting a change that logs it twice); why_new=the part-way test
+//   keeps the amount; seam=none; no_claim=the log POST is mocked
+test("a failed item keeps saying so while edited, and a lost answer says it may have been logged", async ({
+  page,
+}) => {
+  await signUp(page);
+  await mockVision(page, [analysed([{ query: "banana", grams: 120, confidence: 0.9 }])]);
+  await mockSearch(page);
+  const posts = await mockLogPosts(page, [503]);
+  await openPanel(page);
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  const banana = page.getByTestId("photo-item");
+  await expect(banana.getByRole("radio", { name: "Mock banana", exact: true })).toBeChecked({
+    timeout: 30_000,
+  });
+  await page.getByTestId("photo-log").click();
+  await expect(banana.getByRole("alert")).toContainText("This item was not logged.", {
+    timeout: 30_000,
+  });
+  await banana.getByLabel("Grams").fill("130");
+  await expect(banana.getByRole("alert")).toContainText("This item was not logged.");
+  await expect(banana).toHaveAttribute("data-state", "failed");
+  expect(posts).toHaveLength(1);
+
+  // No answer at all: the entry may exist, so the card says so and how to retry safely.
+  await page.unroute("**/api/users/me/logs");
+  await page.route("**/api/users/me/logs", (route) =>
+    route.request().method() === "POST" ? route.abort("failed") : route.fallback(),
+  );
+  await page.getByTestId("photo-log").click();
+  await expect(banana.getByRole("alert")).toContainText(
+    "It may have been logged: Log again without changing it, and it will not be logged twice.",
+    { timeout: 30_000 },
+  );
+});
+
 test("Home's Log by photo opens today's log with the panel; Close takes ?photo off the URL", async ({
   page,
 }) => {
@@ -429,10 +491,14 @@ test("Home's Log by photo opens today's log with the panel; Close takes ?photo o
   await page.getByTestId("log-bar-photo").click({ timeout: 30_000 });
   await expect(page).toHaveURL(new RegExp(`/log/${today()}\\?photo=1$`), { timeout: 30_000 });
   await expect(page.getByTestId("photo-panel")).toBeVisible({ timeout: 30_000 });
+  // While the panel is open the day's own Add food and Log by photo step aside.
+  await expect(page.getByTestId("day-add-food")).toHaveCount(0);
+  await expect(page.getByTestId("day-add-photo")).toHaveCount(0);
   await page.getByTestId("photo-close").click();
   await expect(page).toHaveURL(new RegExp(`/log/${today()}$`));
   await expect(page.getByTestId("photo-panel")).toHaveCount(0);
   await expect(page.getByTestId("day-add-photo")).toBeVisible();
+  await expect(page.getByTestId("day-add-food")).toBeVisible();
 });
 
 test("the photo review fits a phone screen", async ({ page }) => {
@@ -545,10 +611,10 @@ test("a session check cut short by a window focus (the file dialog closing) does
 });
 
 // Value: protects=a session another tab switched to another account stops the photo send and the
-//   log, on every later try too, until the page is reloaded; fails_when=confirmSession is skipped
-//   before analysing or before logging, or compares with the account the session now names instead
-//   of the one the panel was opened for, so a second try acts as the other account; why_new=no photo
-//   test changes the session's account (the focus test keeps the same one); seam=none;
+//   log until the page is reloaded, also after the panel is closed and opened again;
+//   fails_when=confirmSession is skipped before analysing or before logging, or the panel takes the
+//   account the session now names instead of the day log's, so reopening it acts as the other account;
+//   why_new=no photo test changes the session's account (the focus test keeps the same one); seam=none;
 //   no_claim=vision, USDA search and the log POST are mocked; the session and GET /api/auth/me are real
 test("a session switched to another account in another tab stops the log and the next photo", async ({
   page,
@@ -572,27 +638,101 @@ test("a session switched to another account in another tab stops the log and the
     "You are no longer signed in as this account here",
     { timeout: 30_000 },
   );
+  // Trying again would be refused the same way, so Log and Start over wait: only a reload helps.
+  await expect(page.getByTestId("photo-reload")).toHaveText("Reload the page");
+  await expect(page.getByTestId("photo-log")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeDisabled();
   expect(posts).toHaveLength(0);
 
-  // Trying again is refused too: the panel stays with the account whose day this page shows, not the
-  // one the session now names, until the page is reloaded.
-  const checkedAgain = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/me");
-  await page.getByTestId("photo-log").click();
-  await checkedAgain;
-  await expect(page.getByTestId("photo-log")).toHaveText("Log 1 item");
-  await expect(page.getByTestId("photo-review")).toContainText(
-    "You are no longer signed in as this account here",
-  );
-  expect(posts).toHaveLength(0);
-
-  // And before a photo is sent: Start over and a new photo are not analysed as the other account.
-  await page.getByRole("button", { name: "Start over" }).click();
+  // Closing the panel and opening it again does not adopt the other account: the day shown is still
+  // this one's, so the next photo is refused the same way.
+  await page.getByTestId("photo-close").click();
+  await page.getByTestId("day-add-photo").click();
   await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
   await expect(page.getByTestId("photo-error")).toContainText(
     "You are no longer signed in as this account here",
     { timeout: 30_000 },
   );
+  await expect(page.getByTestId("photo-reload")).toBeVisible();
   expect(visionBodies).toHaveLength(1);
+
+  // Reloading shows the day as the account the session now names, with the panel closed.
+  await page.getByTestId("photo-reload").click();
+  await expect(page.getByTestId("photo-panel")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("day-add-photo")).toBeVisible({ timeout: 30_000 });
+
+  // And before a photo is sent: with the panel open for this account, another tab switches again, and
+  // the next photo is not analysed as the other account.
+  await page.getByTestId("day-add-photo").click();
+  await signUp(page);
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await expect(page.getByTestId("photo-error")).toContainText(
+    "You are no longer signed in as this account here",
+    { timeout: 30_000 },
+  );
+  await expect(page.getByTestId("photo-retry")).toHaveCount(0);
+  await expect(page.getByTestId("photo-reload")).toBeVisible();
+  expect(visionBodies).toHaveLength(1);
+});
+
+// Value: protects=a sign-out part way through stops sending the rest and takes the member to log in;
+//   fails_when=the loop keeps posting after the API's 401; why_new=the part-way test answered a 503;
+//   seam=none; no_claim=the log POST is mocked (with the API's own 401 body)
+test("a sign-out part way through sends nothing more and takes the member to log in", async ({
+  page,
+}) => {
+  await signUp(page);
+  await mockVision(page, [
+    analysed([
+      { query: "banana", grams: 120, confidence: 0.9 },
+      { query: "oat milk", grams: 200, confidence: 0.5 },
+    ]),
+  ]);
+  await mockSearch(page);
+  const posts = await mockLogPosts(page, [401]);
+  await openPanel(page);
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await expect(
+    page.getByTestId("photo-item").nth(1).getByRole("radio", { name: "Mock oat milk" }),
+  ).toBeChecked({ timeout: 30_000 });
+
+  await page.getByTestId("photo-log").click();
+  await expect(page).toHaveURL(/\/login$/, { timeout: 30_000 });
+  expect(posts).toHaveLength(1); // the second item is not sent after the 401
+});
+
+// Value: protects=a session check that cannot answer (the API briefly down) is not taken for a switch:
+//   Log stays and a second press logs; fails_when=any confirmSession message locks the panel until a
+//   reload; why_new=only the switched answer had a test; seam=none; no_claim=the log POST is mocked
+test("a session check that fails once lets the member log again, without a reload", async ({
+  page,
+}) => {
+  await signUp(page);
+  await mockVision(page, [analysed([{ query: "banana", grams: 120, confidence: 0.9 }])]);
+  await mockSearch(page);
+  const posts = await mockLogPosts(page);
+  await openPanel(page);
+  await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
+  await expect(
+    page.getByTestId("photo-item").getByRole("radio", { name: "Mock banana", exact: true }),
+  ).toBeChecked({ timeout: 30_000 });
+
+  let fail = true;
+  await page.route("**/api/auth/me", (route) => {
+    if (!fail) return route.fallback();
+    fail = false;
+    return route.fulfill({ status: 503, json: { error: "database_unavailable" } });
+  });
+  await page.getByTestId("photo-log").click();
+  await expect(page.getByTestId("photo-review")).toContainText("Could not check your session", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("photo-reload")).toHaveCount(0);
+  await expect(page.getByTestId("photo-log")).toBeEnabled();
+  expect(posts).toHaveLength(0);
+  await page.getByTestId("photo-log").click();
+  await expect(page.getByTestId("photo-done")).toContainText("Logged 1 item", { timeout: 30_000 });
+  expect(posts).toHaveLength(1);
 });
 
 // Value: protects=a confirmed photo item is accepted by the real log route and, after a reload, is
@@ -628,7 +768,7 @@ test("a confirmed photo item goes through the real log route and is a photo esti
   await page.reload();
   const row = page.getByTestId("meal-breakfast").getByTestId("log-entry");
   await expect(row).toHaveCount(1, { timeout: 30_000 });
-  await expect(row).toContainText("Photo estimate, 90% confidence");
+  await expect(row.getByTestId("entry-photo")).toHaveText("Photo estimate, likely");
   await expect(row.getByTestId("entry-grams")).toHaveText("30 g");
   const day = await page.request.get(`/api/users/me/logs?from=${today()}&to=${today()}`);
   const [entry] = LogListResponse.parse(await day.json()).entries;

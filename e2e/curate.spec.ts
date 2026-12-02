@@ -17,6 +17,18 @@ import { CURATOR_PROFILE, DICTIONARY, GLUTEN_ID, MILK_ID, mockSession } from "./
 // what the page sends as well as what it shows.
 
 type Dictionary = { allergens: AllergenView[] };
+type PhraseField = "synonyms" | "descriptionKeywords" | "excludePhrases";
+
+/** The chips of one phrase list on the editor (T42). */
+const phrases = (page: Page, field: PhraseField) =>
+  page.getByTestId(`phrases-${field}`).getByTestId("phrase");
+
+/** Types `text` (one phrase, or several separated by commas) into a list's Add box and presses Add. */
+async function addPhrases(page: Page, field: PhraseField, text: string) {
+  const section = page.getByTestId(`phrases-${field}`);
+  await section.getByRole("textbox").fill(text);
+  await section.getByRole("button", { name: "Add", exact: true }).click();
+}
 
 /** A Curator session with the dictionary served from `dictionary` (mutable, so writes can change it). */
 async function asCurator(page: Page, dictionary: Dictionary = structuredClone(DICTIONARY)) {
@@ -255,7 +267,8 @@ test("Add allergen: checked before sending, a taken key is refused, and the new 
   await expect(page.locator("#field-displayName-error")).toContainText("Give the allergen a name");
   await expect(page.locator("#field-synonyms-error")).toContainText("at least one synonym");
   await page.getByLabel("Key", { exact: true }).fill("Tree Nuts!");
-  await page.getByLabel("Synonyms (ingredient text)").fill("x".repeat(81));
+  // Text left in an Add box is added on Save, and checked like any other phrase.
+  await page.getByLabel("Add a synonym").fill("x".repeat(81));
   await form.getByRole("button", { name: "Add allergen" }).click();
   await expect(page.locator("#field-key-error")).toContainText("lowercase");
   await expect(page.locator("#field-synonyms-error")).toContainText("at most 80 characters");
@@ -263,19 +276,21 @@ test("Add allergen: checked before sending, a taken key is refused, and the new 
 
   // A key another entry holds.
   await page.getByLabel("Key", { exact: true }).fill("milk");
-  await page.getByLabel("Name").fill("Milk again");
-  await page.getByLabel("Synonyms (ingredient text)").fill("whey");
+  await page.getByLabel("Name", { exact: true }).fill("Milk again");
+  await page.getByLabel("Add a synonym").fill("whey");
   await form.getByRole("button", { name: "Add allergen" }).click();
   await expect(page.locator("#field-key-error")).toContainText("already exists");
+  // The box's text became a chip when the form was sent.
+  await expect(phrases(page, "synonyms")).toHaveText(["whey"]);
+  await page.getByRole("button", { name: "Remove whey" }).click();
 
-  // Phrases split on commas and lines, trimmed, and repeats kept once.
+  // Phrases split on commas, trimmed, and repeats kept once; the tier is a choice.
   await page.getByLabel("Key", { exact: true }).fill("sesame");
-  await page.getByLabel("Name").fill("Sesame");
-  await page.getByLabel("Tier").selectOption("both");
-  await page
-    .getByLabel("Synonyms (ingredient text)")
-    .fill("sesame oil, tahini\n  Sesame \nTAHINI\n");
-  await page.getByLabel("Description keywords").fill("halva");
+  await page.getByLabel("Name", { exact: true }).fill("Sesame");
+  await page.getByRole("radio", { name: /^Allergy or sensitivity/ }).check();
+  await addPhrases(page, "synonyms", "sesame oil, tahini,  Sesame , TAHINI,");
+  await expect(phrases(page, "synonyms")).toHaveText(["sesame oil", "tahini", "Sesame"]);
+  await page.getByLabel("Add a keyword").fill("halva");
   await form.getByRole("button", { name: "Add allergen" }).click();
   // The create form opens the entry with ?added=1, which the page drops once the banner shows.
   await expect(page.getByTestId("allergen-added")).toContainText("Added to the dictionary", {
@@ -323,11 +338,11 @@ test("Edit: every field but the key is sent, and a re-match that ran out of time
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Gluten", { timeout: 30_000 });
   await expect(page.getByLabel("Key", { exact: true })).toHaveCount(0); // the key never changes
   await expect(page.getByTestId("allergen-rematch")).toContainText("Re-match unfinished");
-  const synonyms = page.getByLabel("Synonyms (ingredient text)");
-  await expect(synonyms).toHaveValue("wheat\nbarley\nrye");
+  await expect(phrases(page, "synonyms")).toHaveText(["wheat", "barley", "rye"]);
+  await expect(page.getByRole("radio", { name: /^Sensitivity/ })).toBeChecked();
 
-  await page.getByLabel("Name").fill("Gluten (wheat, barley, rye)");
-  await synonyms.fill("wheat\nbarley\nrye\nspelt");
+  await page.getByLabel("Name", { exact: true }).fill("Gluten (wheat, barley, rye)");
+  await addPhrases(page, "synonyms", "spelt");
   await page.getByRole("button", { name: "Save and re-match" }).click();
   await expect(page.getByTestId("allergen-saved")).toContainText("ran out of time");
   expect(puts).toEqual([
@@ -343,11 +358,13 @@ test("Edit: every field but the key is sent, and a re-match that ran out of time
   const progress = page.getByTestId("allergen-rematch");
   await expect(progress).toContainText("20 foods left to re-match");
 
-  // Typing on while continuing: the finished re-match does not reset the form.
-  await page.getByLabel("Exclude phrases").fill("buckwheat\nunsaved");
+  // Editing on while continuing: the finished re-match does not reset the form.
+  await addPhrases(page, "excludePhrases", "unsaved");
+  await page.getByLabel("Add a phrase to exclude").fill("half typed");
   await progress.getByRole("button", { name: /Continue re-match/ }).click();
   await expect(progress).toContainText("Re-match done");
-  await expect(page.getByLabel("Exclude phrases")).toHaveValue("buckwheat\nunsaved");
+  await expect(phrases(page, "excludePhrases")).toHaveText(["buckwheat", "unsaved"]);
+  await expect(page.getByLabel("Add a phrase to exclude")).toHaveValue("half typed");
 });
 
 test("a finished re-match says so, on the entry and in the list, and the form stops asking to continue it", async ({
@@ -406,19 +423,22 @@ test("Save never writes back an entry another Curator changed after the page ope
   });
 
   await page.goto("/curate/allergens/milk");
-  await expect(page.getByLabel("Synonyms (ingredient text)")).toHaveValue("whey\ncasein", {
-    timeout: 30_000,
-  });
+  await expect(phrases(page, "synonyms")).toHaveText(["whey", "casein"], { timeout: 30_000 });
+  // This Curator adds a synonym and types another without adding it.
+  await addPhrases(page, "synonyms", "lactalbumin");
+  await page.getByLabel("Add a synonym").fill("ghee");
   // Meanwhile another Curator adds a synonym to the same entry.
   dictionary.allergens[1].synonyms.push("lactose");
-  await page.getByLabel("Name").fill("Milk (dairy)");
+  await page.getByLabel("Name", { exact: true }).fill("Milk (dairy)");
   await page.getByRole("button", { name: "Save and re-match" }).click();
   await expect(page.getByTestId("allergen-form").getByRole("alert")).toContainText(
     "changed since you opened it",
   );
   expect(puts).toEqual([]);
-  // The form now shows the entry as stored, so saving again keeps the other Curator's synonym.
-  await expect(page.getByLabel("Synonyms (ingredient text)")).toHaveValue("whey\ncasein\nlactose");
+  // The form now shows the entry as stored, so saving again keeps the other Curator's synonym, and
+  // what this Curator added waits in the Add box rather than being lost.
+  await expect(phrases(page, "synonyms")).toHaveText(["whey", "casein", "lactose"]);
+  await expect(page.getByLabel("Add a synonym")).toHaveValue("lactalbumin, ghee");
 });
 
 test("a phrase with punctuation the matcher splits ingredients on is refused, and so is the key new", async ({
@@ -434,19 +454,174 @@ test("a phrase with punctuation the matcher splits ingredients on is refused, an
   await page.goto("/curate/allergens/new");
   const form = page.getByTestId("allergen-form");
   await page.getByLabel("Key", { exact: true }).fill("vitamin-d", { timeout: 30_000 });
-  await page.getByLabel("Name").fill("Vitamin D");
-  await page.getByLabel("Synonyms (ingredient text)").fill("vit. d");
-  await page.getByLabel("Exclude phrases").fill("vitamin (d2)");
+  await page.getByLabel("Name", { exact: true }).fill("Vitamin D");
+  // Left in the Add boxes and sent with Save: refused, and the boxes keep the text to fix.
+  await page.getByLabel("Add a synonym").fill("vit. d");
+  await page.getByLabel("Add a phrase to exclude").fill("vitamin (d2)");
   await form.getByRole("button", { name: "Add allergen" }).click();
   await expect(page.locator("#field-synonyms-error")).toContainText("vit. d");
   await expect(page.locator("#field-excludePhrases-error")).toContainText("vitamin (d2)");
+  await expect(page.getByLabel("Add a synonym")).toHaveValue("vit. d");
+  // Pressing Add says the same before anything is sent.
+  await page
+    .getByTestId("phrases-excludePhrases")
+    .getByRole("button", { name: "Add", exact: true })
+    .click();
+  await expect(page.locator("#field-excludePhrases-error")).toContainText("vitamin (d2)");
+  await expect(phrases(page, "excludePhrases")).toHaveCount(0);
 
   await page.getByLabel("Key", { exact: true }).fill("new");
-  await page.getByLabel("Synonyms (ingredient text)").fill("vitamin d");
-  await page.getByLabel("Exclude phrases").fill("");
+  await page.getByLabel("Add a synonym").fill("vitamin d");
+  await page.getByLabel("Add a phrase to exclude").fill("");
   await form.getByRole("button", { name: "Add allergen" }).click();
   await expect(page.locator("#field-key-error")).toContainText("reserved");
   expect(posted).toEqual([]);
+});
+
+// v2 UI design (T42): each phrase list is chips with a Remove each and an Add box; Enter adds without
+// saving, a repeat is refused, long lists wait behind "Show all", and the entry's re-match has its
+// own section.
+test("the editor's phrase chips: add with Enter or Add, refuse a repeat, remove with focus kept, and show all", async ({
+  page,
+}) => {
+  const dictionary = structuredClone(DICTIONARY);
+  dictionary.allergens[1].synonyms = Array.from({ length: 10 }, (_, i) => `milk part ${i + 1}`);
+  await asCurator(page, dictionary);
+  const writes: string[] = [];
+  await page.route(`**/api/allergens/${MILK_ID}`, (route) => {
+    writes.push(route.request().method());
+    return route.fallback();
+  });
+
+  await page.goto("/curate/allergens/milk");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Milk", { timeout: 30_000 });
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+    "Name and tier",
+    "Synonyms",
+    "Description keywords",
+    "Exclude phrases",
+    "Re-match",
+    "Delete allergen",
+  ]);
+  await expect(page.getByTestId("allergen-matched")).toHaveText(
+    "Every cached food is matched against this entry as stored.",
+  );
+  await expect(page.getByTestId("phrases-descriptionKeywords")).toContainText("None yet.");
+
+  // Ten synonyms: eight show, the rest behind Show all.
+  const synonyms = phrases(page, "synonyms");
+  await expect(synonyms).toHaveCount(8);
+  const more = page.getByTestId("phrases-synonyms").getByText("Showing 8 of 10.");
+  await expect(more).toBeVisible();
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(synonyms).toHaveCount(10);
+
+  // Enter adds and keeps focus in the box; it does not save the form.
+  const box = page.getByLabel("Add a synonym");
+  await box.fill("whey");
+  await box.press("Enter");
+  await expect(synonyms).toHaveCount(11);
+  await expect(synonyms.last()).toHaveText("whey");
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused();
+  expect(writes).toEqual([]);
+
+  // A repeat (in any case) is refused on the box; typing again clears the message.
+  await box.fill("WHEY");
+  await box.press("Enter");
+  await expect(page.locator("#field-synonyms-error")).toHaveText("“WHEY” is already in synonyms.");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await box.fill("casein");
+  await expect(page.locator("#field-synonyms-error")).toHaveCount(0);
+
+  // Remove: the chip goes and focus moves to the one that took its place.
+  await page.getByRole("button", { name: "Remove milk part 2" }).click();
+  await expect(synonyms).toHaveCount(10);
+  await expect(page.getByRole("button", { name: "Remove milk part 3" })).toBeFocused();
+  expect(writes).toEqual([]);
+
+  // No page scrolls sideways at phone width.
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+// The Add box refuses what could never match before anything is sent, and keeps what was typed.
+test("the Add box: commas alone, phrases the matcher cannot read, a synonym an exclude phrase would hide, a pasted list", async ({
+  page,
+}) => {
+  const dictionary = structuredClone(DICTIONARY);
+  dictionary.allergens[1].synonyms = Array.from({ length: 10 }, (_, i) => `milk part ${i + 1}`);
+  await asCurator(page, dictionary);
+  const writes: string[] = [];
+  await page.route(`**/api/allergens/${MILK_ID}`, (route) => {
+    writes.push(route.request().method());
+    return route.fallback();
+  });
+  await page.goto("/curate/allergens/milk");
+  const synonyms = phrases(page, "synonyms");
+  await expect(synonyms).toHaveCount(8, { timeout: 30_000 });
+  const box = page.getByLabel("Add a synonym");
+  const error = page.locator("#field-synonyms-error");
+
+  // Adding to a collapsed list shows them all, so the new chip is in sight.
+  await addPhrases(page, "synonyms", "whey");
+  await expect(synonyms).toHaveCount(11);
+  await expect(synonyms.last()).toHaveText("whey");
+  await expect(page.getByTestId("phrases-synonyms").getByText(/^Showing/)).toHaveCount(0);
+
+  // Commas alone add nothing and say nothing.
+  await box.fill(", ,");
+  await box.press("Enter");
+  await expect(error).toHaveCount(0);
+  await expect(box).toHaveValue("");
+
+  // Too long, or nothing the matcher reads: refused, announced, and the text stays.
+  await addPhrases(page, "synonyms", "x".repeat(81));
+  await expect(error).toHaveText("Each phrase is at most 80 characters.");
+  await expect(error).toHaveAttribute("role", "alert");
+  await expect(box).toHaveValue("x".repeat(81));
+  await addPhrases(page, "synonyms", "®");
+  await expect(error).toContainText("has no letters or digits");
+  await expect(synonyms).toHaveCount(11);
+
+  // An exclude phrase that would hide a synonym (the matcher masks it first) is refused.
+  const excludes = await phrases(page, "excludePhrases").allTextContents();
+  await addPhrases(page, "excludePhrases", "whey");
+  await expect(page.locator("#field-excludePhrases-error")).toContainText(
+    "The exclude phrase “whey” hides the synonym “whey”",
+  );
+  await expect(phrases(page, "excludePhrases")).toHaveText(excludes);
+
+  // A list pasted one phrase per line keeps its lines apart.
+  await box.fill("");
+  await box.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "ghee\nwhey protein\ncurds");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(box).toHaveValue("ghee, whey protein, curds");
+  await box.press("Enter");
+  await expect(synonyms).toHaveCount(14);
+
+  // A long unbroken phrase wraps inside its chip at phone width; Remove stays one line.
+  await addPhrases(page, "synonyms", "y".repeat(80));
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  const lines = await page
+    .getByRole("button", { name: `Remove ${"y".repeat(80)}` })
+    .evaluate((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    });
+  expect(lines).toBe(1);
+  expect(writes).toEqual([]);
 });
 
 test("a Curator viewing as Member still opens the dictionary: pages admit by roles, not the view", async ({

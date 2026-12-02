@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { LogEntryCreateInput, MAX_LOG_GRAMS, MEALS } from "@healtheat/shared";
 import type { AllergenAlert, LogEntryView, Meal } from "@healtheat/shared";
+import { useAuth } from "../../auth-context";
 import { logFood } from "../../lib/foods";
 import { MEAL_LABELS, formatLogDate, mealForHour, newRequestId } from "../../lib/logs";
 import { formatAmount } from "../../lib/nutrients";
@@ -14,7 +15,7 @@ import styles from "../../foods.module.css";
 const MIN_GRAMS = 0.1;
 
 type Outcome =
-  | { kind: "logged"; entry: LogEntryView; alerts: AllergenAlert[] }
+  | { kind: "logged"; entry: LogEntryView }
   | { kind: "signedOut" }
   | { kind: "error"; message: string };
 
@@ -23,13 +24,36 @@ type Outcome =
  * form; identity is asked for only on submit (design doc: "Identity is requested only at the moment
  * it is needed"), so a signed-out visitor gets a log-in prompt instead of a hidden button. Logs to
  * today in the member's time zone (the API's default), or to `date` when the visit started from that
- * day's log (backfill; a date after today is refused by the API with date_in_future).
+ * day's log (backfill; a date after today is refused by the API with date_in_future). The alerts a log
+ * returns go to `onLogged`: Details shows them at the top of its "Log this food" section. `onAttempt`
+ * marks the start of each attempt, refused here or sent. `describedBy` names the warning above the
+ * form, so the Log button reads it out.
  */
-export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; date?: string }) {
+export function LogForm({
+  fdcId,
+  grams,
+  date,
+  describedBy,
+  onAttempt,
+  onLogged,
+}: {
+  fdcId: number;
+  grams: number;
+  date?: string;
+  describedBy?: string;
+  onAttempt: () => void;
+  onLogged: (alerts: AllergenAlert[]) => void;
+}) {
   const [meal, setMeal] = useState<Meal>(() => mealForHour(new Date().getHours()));
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // What the last attempt said, for the account that made it: after a sign-in as someone else in
+  // another tab it is not shown (a sign-out keeps it, so the log-in prompt stays).
+  const { me } = useAuth();
+  const viewer = me?.user.username ?? null;
+  const [said, setSaid] = useState<{ outcome: Outcome; by: string | null } | null>(null);
+  const outcome = said && (viewer === null || said.by === viewer) ? said.outcome : null;
+  const setOutcome = (o: Outcome | null) => setSaid(o ? { outcome: o, by: viewer } : null);
   // One id per log (#51): a tap repeated after a lost answer sends the same id, so the API writes the
   // entry once. A new id after a success, a conflict, or any change to what is being logged.
   const requestId = useRef<string | undefined>(undefined);
@@ -40,6 +64,7 @@ export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    onAttempt();
     if (!(grams >= MIN_GRAMS)) {
       setOutcome({
         kind: "error",
@@ -73,7 +98,8 @@ export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; 
     setPending(false);
     if (result.ok || result.failure.error === "request_id_conflict") requestId.current = undefined;
     if (result.ok) {
-      setOutcome({ kind: "logged", entry: result.data.entry, alerts: result.data.alerts });
+      setOutcome({ kind: "logged", entry: result.data.entry });
+      onLogged(result.data.alerts);
     } else if (result.failure.status === 401) {
       setOutcome({ kind: "signedOut" });
     } else {
@@ -101,6 +127,7 @@ export function LogForm({ fdcId, grams, date }: { fdcId: number; grams: number; 
         className={styles.primary}
         disabled={pending}
         aria-busy={pending || undefined}
+        aria-describedby={describedBy}
       >
         {pending ? "Logging…" : grams > 0 ? `Log ${formatAmount(grams)} g` : "Log this"}
       </button>
@@ -127,19 +154,11 @@ function OutcomeView({ outcome }: { outcome: Outcome }) {
       </p>
     );
   }
-  const { entry, alerts } = outcome;
+  const { entry } = outcome;
   return (
-    <>
-      {alerts.length > 0 ? (
-        // Hard alert (design doc: an avoid-mode allergen the moment it is logged).
-        <div className={styles.alert} role="alert" data-testid="log-alert">
-          <strong>Contains {alerts.map((a) => a.displayName).join(", ")}</strong>, which you avoid.
-        </div>
-      ) : null}
-      <p data-testid="log-done">
-        Logged {formatAmount(entry.grams)} g to {MEAL_LABELS[entry.meal].toLowerCase()} on{" "}
-        {entry.date}. <Link href={`/log/${entry.date}`}>See the day log</Link>
-      </p>
-    </>
+    <p data-testid="log-done">
+      Logged {formatAmount(entry.grams)} g to {MEAL_LABELS[entry.meal].toLowerCase()} on{" "}
+      {entry.date}. <Link href={`/log/${entry.date}`}>See the day log</Link>
+    </p>
   );
 }
