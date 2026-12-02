@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminUserDetail, Role } from "@healtheat/shared";
 import { useAuth } from "../../../auth-context";
+import { confirmSession } from "../../../profile/session";
 import { Field } from "../../../field";
 import { RoleGate } from "../../../role-gate";
 import { deleteUser, getUser, setRoles, setStatus } from "../../../lib/admin";
@@ -128,14 +129,27 @@ function Facts({ detail, self }: { detail: AdminUserDetail; self: boolean }) {
 const ROLES_MOVED =
   "Another Admin changed this account's roles since you opened it. Nothing was saved; the roles below are as stored now. Make your change again.";
 
+const REUSED =
+  "This account was deleted and its username registered again by someone else. Nothing was saved; reload the page to see the new account.";
+
 const sameRoles = (a: readonly Role[], b: readonly Role[]) =>
   orderedRoles(a).join() === orderedRoles(b).join();
 
+/** What each role does, on its row. */
+const ROLE_HINTS: Record<Role, string> = {
+  member: "Every account is a Member: it logs meals and sees its own week.",
+  curator: "Edits the allergen dictionary.",
+  admin: "Manages accounts.",
+};
+
 /**
- * Grant or revoke Curator and Admin; Member is implicit for every account (RoleUpdateInput). The PUT
- * replaces the whole role set, and the API only catches a change made during its own request, so the
- * page reads the account again first: a role another Admin granted or revoked after this page loaded is
- * never silently undone.
+ * Grant or revoke Curator and Admin, one role a press (v2 UI design, artboard "16. User detail"; T43);
+ * Member is implicit for every account (RoleUpdateInput). The PUT replaces the whole role set, and the
+ * API only catches a change made during its own request, so each press reads the account again first:
+ * a role another Admin granted or revoked after this page loaded is not undone (a change landing
+ * between that read and the PUT still can be: closing it needs an expected-roles check in the API,
+ * lane A). The read also checks it is the same account (a deleted username can be registered again),
+ * and the session is still the Admin this page was opened by. Admin itself asks for a confirmation.
  */
 function Roles({
   detail,
@@ -146,113 +160,153 @@ function Roles({
   self: boolean;
   onWritten: (d: AdminUserDetail) => void;
 }) {
-  const { recheck } = useAuth();
-  const [chosen, setChosen] = useState<Set<Role>>(() => new Set(detail.user.roles));
-  // The stored roles the checkboxes were set from: a newer copy (from a status write, or a refused save)
-  // resets them, so the boxes never offer to undo a change they did not show.
-  const [seededFrom, setSeededFrom] = useState(detail.user.roles);
-  if (!sameRoles(seededFrom, detail.user.roles)) {
-    setSeededFrom(detail.user.roles);
-    setChosen(new Set(detail.user.roles));
-  }
+  const { me, recheck } = useAuth();
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [pending, setPending] = useState<Role | null>(null);
+  // Admin is granted or revoked in two steps: the row's button arms it, Confirm sends it.
+  const [confirming, setConfirming] = useState<Role | null>(null);
   const busy = useRef(false);
+  const buttons = useRef<Partial<Record<Role, HTMLButtonElement | null>>>({});
+  // The role whose button was pressed: once the save ends and the buttons are enabled again (after
+  // the commit, not in a timer that can run before it), focus goes back to it.
+  const pressed = useRef<Role | null>(null);
+  useEffect(() => {
+    if (pending !== null || pressed.current === null) return;
+    buttons.current[pressed.current]?.focus();
+    pressed.current = null;
+  }, [pending]);
   const held = new Set(detail.user.roles);
-  const changed = GRANTABLE.some((r) => chosen.has(r) !== held.has(r));
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (busy.current || !changed) return;
+  async function toggle(role: Role) {
+    if (busy.current) return;
     busy.current = true;
-    setPending(true);
+    setPending(role);
+    setConfirming(null);
     setError(null);
-    setSaved(false);
+    setDone(null);
+    const granting = !held.has(role);
     try {
+      const switched = await confirmSession(recheck, me?.user.username ?? "");
+      if (switched) {
+        setError(switched);
+        return;
+      }
       const fresh = await getUser(detail.user.username);
       if (!fresh.ok) {
         setError(fresh.failure.message);
         return;
       }
+      if (fresh.data.user.createdAt !== detail.user.createdAt) {
+        setError(REUSED);
+        return;
+      }
       if (!sameRoles(fresh.data.user.roles, detail.user.roles)) {
         onWritten(fresh.data);
-        setError(ROLES_MOVED);
+        // Another Admin already made this very change: say so, not "make your change again" (one
+        // press of the button now in that place would undo it).
+        if (fresh.data.user.roles.includes(role) === granting)
+          setDone(
+            `${ROLE_LABELS[role]} is already ${granting ? "granted" : "revoked"} (another Admin did it).`,
+          );
+        else setError(ROLES_MOVED);
         // Another Admin changed your own roles: the nav's view switch must follow.
         if (self) void recheck();
         return;
       }
-      const result = await setRoles(detail.user.username, orderedRoles(["member", ...chosen]));
+      const next = granting
+        ? [...detail.user.roles, role]
+        : detail.user.roles.filter((r) => r !== role);
+      const result = await setRoles(detail.user.username, orderedRoles(["member", ...next]));
       if (result.ok) {
         onWritten(result.data);
-        setChosen(new Set(result.data.user.roles));
-        setSaved(true);
+        setDone(`${ROLE_LABELS[role]} ${granting ? "granted" : "revoked"}.`);
         // Your own roles changed: the nav's view switch must follow.
         if (self) void recheck();
       } else setError(result.failure.message);
     } finally {
       busy.current = false;
-      setPending(false);
+      // The pressed button was disabled while saving, which drops focus: the effect gives it back.
+      pressed.current = role;
+      setPending(null);
     }
   }
 
   return (
     <section aria-labelledby="roles-heading" data-testid="user-role-form">
       <h2 id="roles-heading">Roles</h2>
-      <form className={styles.form} onSubmit={onSubmit} noValidate>
-        <fieldset disabled={pending} className={styles.fieldset}>
-          {error ? (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          ) : null}
-          <label className={styles.check}>
-            <input type="checkbox" checked disabled />
-            <span>Member: every account; logs meals and sees its own week</span>
-          </label>
-          {GRANTABLE.map((r) => {
-            const ownAdmin = self && r === "admin";
-            return (
-              <label key={r} className={styles.check}>
-                <input
-                  type="checkbox"
-                  name={r}
-                  checked={chosen.has(r)}
-                  disabled={ownAdmin}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.target.checked) next.add(r);
-                    else next.delete(r);
-                    setChosen(next);
-                    setSaved(false);
-                  }}
-                />
-                <span>
-                  {r === "curator"
-                    ? "Curator: edits the allergen dictionary"
-                    : "Admin: manages accounts"}
-                  {ownAdmin ? " (you cannot remove Admin from your own account)" : ""}
-                </span>
-              </label>
-            );
-          })}
-          <div className={styles.actions}>
-            <button
-              type="submit"
-              className="primary"
-              disabled={pending || !changed}
-              aria-busy={pending || undefined}
-            >
-              {pending ? "Saving…" : "Save roles"}
-            </button>
-            {saved ? (
-              <span role="status" className="hint">
-                Roles saved.
+      {error ? (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      ) : null}
+      <ul className={styles.roleRows}>
+        <li className={styles.roleRow} data-testid="role-member">
+          <span className={styles.roleName}>
+            <strong>{ROLE_LABELS.member}</strong>
+            <span className={styles.roleHint}>{ROLE_HINTS.member}</span>
+          </span>
+        </li>
+        {GRANTABLE.map((r) => {
+          const has = held.has(r);
+          const ownAdmin = self && r === "admin" && has;
+          const action = `${has ? "Revoke" : "Grant"} ${ROLE_LABELS[r]}`;
+          return (
+            <li key={r} className={styles.roleRow} data-testid={`role-${r}`}>
+              <span className={styles.roleName}>
+                <strong>{ROLE_LABELS[r]}</strong>
+                <span className={styles.roleHint}>{ROLE_HINTS[r]}</span>
               </span>
-            ) : null}
-          </div>
-        </fieldset>
-      </form>
+              <span className={styles.roleState}>{has ? "Granted" : "Not granted"}</span>
+              <span className={styles.roleAction}>
+                <button
+                  type="button"
+                  ref={(el) => {
+                    buttons.current[r] = el;
+                  }}
+                  // A double click's second click would undo the first once its label has flipped.
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    if (r === "admin") setConfirming(confirming === "admin" ? null : "admin");
+                    else void toggle(r);
+                  }}
+                  aria-expanded={r === "admin" ? confirming === "admin" : undefined}
+                  disabled={pending !== null || ownAdmin}
+                  aria-busy={pending === r || undefined}
+                  aria-describedby={ownAdmin ? "own-admin-note" : undefined}
+                >
+                  {pending === r ? `${has ? "Revoking" : "Granting"} ${ROLE_LABELS[r]}…` : action}
+                </button>
+              </span>
+              {r === "admin" && confirming === "admin" ? (
+                <div className={styles.roleNote} data-testid="admin-confirm">
+                  <p>
+                    {has
+                      ? `Revoke Admin from ${detail.user.username}? They will no longer manage accounts.`
+                      : `Grant Admin to ${detail.user.username}? An Admin can suspend, delete and change the roles of every account, other Admins included.`}
+                  </p>
+                  <button type="button" onClick={() => void toggle("admin")}>
+                    {has ? "Confirm: revoke Admin" : "Confirm: grant Admin"}
+                  </button>{" "}
+                  <button type="button" onClick={() => setConfirming(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
+              {ownAdmin ? (
+                <p id="own-admin-note" className={styles.roleNote}>
+                  You cannot remove Admin from your own account. Grant Admin to another account, and
+                  ask that Admin to do it.
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {/* Always in the page, so a screen reader hears the text when it changes. */}
+      <p role="status" className="hint" data-testid="role-done">
+        {done}
+      </p>
       <p className={styles.note}>
         A revoked role keeps its profile; if it was the account’s view, the account goes back to the
         Member view.
