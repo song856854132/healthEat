@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { AdminUserListResponse, UnmatchedListResponse } from "../packages/shared/src/index";
 import { makeAccount } from "./helpers";
-import { ADMIN_PROFILE, CURATOR_PROFILE, DICTIONARY, mockSession } from "./role-mocks";
+import { ADMIN_PROFILE, CURATOR_PROFILE, DICTIONARY, meFor, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Home by active role (design doc, Pages table, Home row; R3-7) and the nav's
 // "View as" switch. Done when: the three Home screens render differently for the three roles. A member
@@ -134,7 +134,7 @@ test("one account holding all three roles: View as switches between three differ
   await expect(view).toHaveValue("curator");
   await expect(page.getByTestId("nav-dictionary")).toHaveAttribute("href", "/curate/allergens");
   await expect(page.getByTestId("nav-day-log")).toHaveCount(0);
-  await expect(page.getByTestId("curator-dictionary")).toContainText("Allergen dictionary");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dictionary");
   await expect(page.getByTestId("log-bar")).toHaveCount(0);
 
   // Admin: accounts and the Users link.
@@ -143,6 +143,7 @@ test("one account holding all three roles: View as switches between three differ
   await expect(page.getByTestId("nav-users")).toHaveAttribute("href", "/admin/users");
   await expect(page.getByTestId("nav-dictionary")).toHaveCount(0);
   await expect(page.getByTestId("admin-users")).toContainText("Users (1)");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Accounts");
 
   // And back: the view, not the account, changed.
   await switchTo(page, "member");
@@ -201,4 +202,67 @@ test("choosing a role in View as, by mouse or arrow keys, switches nothing until
   await switchButton.click();
   await expectOnlyHome(page, "admin-home");
   expect(session.switches).toEqual([{ role: "admin" }]);
+});
+
+/** The left edge and width of the page column and of each piece of chrome that is on the page. */
+async function columns(page: Page) {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      ["main", ".site-nav", ".privacy-banner-inner", ".site-footer-inner"].flatMap((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return [];
+        const r = el.getBoundingClientRect();
+        return [[sel, { left: Math.round(r.left), width: Math.round(r.width) }]];
+      }),
+    ),
+  );
+}
+
+async function expectColumn(page: Page, width: number) {
+  const cols = await columns(page);
+  // The privacy notice is up on a first visit, so all four are measured.
+  expect(Object.keys(cols)).toEqual([
+    "main",
+    ".site-nav",
+    ".privacy-banner-inner",
+    ".site-footer-inner",
+  ]);
+  for (const box of Object.values(cols)) expect(box).toEqual({ left: cols.main.left, width });
+}
+
+// v2 UI design, change list "Wide pages" (T40): the Curator and Admin pages use a 960px column, and the
+// header, privacy notice and footer widen with it so every left edge lines up.
+test("on the five wide pages the header, privacy notice, page and footer share one 960px column", async ({
+  page,
+}) => {
+  const session = await mockSession(page, {
+    username: "mock_all",
+    roles: ["member", "curator", "admin"],
+    activeRole: "curator",
+  });
+  // Not acknowledged yet, so the privacy notice is up and its row is measured too.
+  await page.route("**/api/auth/me", (route) => {
+    const me = meFor(session);
+    me.user.privacyAckAt = null;
+    return route.fulfill({ json: me });
+  });
+  await mockHomeRoutes(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  for (const path of ["/", "/curate/allergens", "/curate/unmatched", "/admin/users"]) {
+    await page.goto(path);
+    await expect(page.locator("main.wide-page")).toBeVisible({ timeout: 30_000 });
+    await expectColumn(page, 960);
+  }
+  // Admin Home: the mocked session reads its view from `session` (the switch itself is tested above).
+  session.activeRole = "admin";
+  await page.goto("/");
+  await expect(page.getByTestId("admin-home")).toBeVisible({ timeout: 30_000 });
+  await expectColumn(page, 960);
+
+  // Other pages keep the 720px column, chrome included.
+  await page.goto("/about");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("main.wide-page")).toHaveCount(0);
+  await expectColumn(page, 720);
 });

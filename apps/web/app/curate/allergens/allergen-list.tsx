@@ -12,7 +12,7 @@ import stack from "../../stack.module.css";
 /** The whole dictionary, each entry linking to its editor, with "Continue re-match" where one is unfinished. */
 export function AllergenList() {
   return (
-    <RoleGate role="curator" title="Allergen dictionary">
+    <RoleGate role="curator" title="Allergen dictionary" wide>
       {() => <Dictionary />}
     </RoleGate>
   );
@@ -21,7 +21,7 @@ export function AllergenList() {
 function Dictionary() {
   const [dictionary, retry] = useLoad(listAllergens);
   return (
-    <main className={`${styles.wide} ${styles.view}`}>
+    <main className={`wide-page ${styles.view}`}>
       <h1>Allergen dictionary</h1>
       <p className="lede">
         Each entry’s synonyms are matched against the ingredient text of USDA foods, and its

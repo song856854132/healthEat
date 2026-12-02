@@ -1,9 +1,10 @@
-import { MemberProfileView } from "@healtheat/shared";
-import type { MemberProfileInput } from "@healtheat/shared";
+import { MeResponse, MemberProfileView } from "@healtheat/shared";
+import type { AccountUpdateInput, MemberProfileInput } from "@healtheat/shared";
 import { apiFetch } from "./api";
 
-// The signed-in account's own data (apps/api/README.md: GET/PUT /api/users/me/profiles/member,
-// DELETE /api/users/me). Same-origin through the /api/* rewrite, like every browser call.
+// The signed-in account's own data (apps/api/README.md: PUT /api/users/me, GET/PUT
+// /api/users/me/profiles/member, DELETE /api/users/me). Same-origin through the /api/* rewrite, like
+// every browser call.
 
 export type AccountFailure = { status: number; error: string; message: string };
 export type AccountResult<T> = { ok: true; data: T } | { ok: false; failure: AccountFailure };
@@ -73,6 +74,27 @@ export async function updateMemberProfile(
       body: JSON.stringify(body),
     }),
   );
+}
+
+/** PUT /api/users/me (T27): the account's email. Another account's email is 409 conflict. */
+export async function updateAccount(body: AccountUpdateInput): Promise<AccountResult<MeResponse>> {
+  const res = await call("/api/users/me", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!(res instanceof Response)) return res;
+  if (!res.ok) {
+    const refused = await failure(res);
+    // Worded here, not in MESSAGES: on the profile routes a 409 conflict means something else.
+    if (!refused.ok && refused.failure.error === "conflict")
+      refused.failure.message = "Another account already uses that email.";
+    return refused;
+  }
+  const parsed = MeResponse.safeParse(await res.json().catch(() => undefined));
+  return parsed.success
+    ? ({ ok: true, data: parsed.data } as const)
+    : fail(res.status, "bad_response");
 }
 
 /**
