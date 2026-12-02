@@ -122,8 +122,7 @@ test.describe("on a phone", () => {
     const bar = page.getByTestId("log-bar");
     await expect(bar).toBeVisible({ timeout: 30_000 });
     for (const el of [
-      bar.getByRole("searchbox"),
-      bar.getByRole("button", { name: "Search" }),
+      bar.getByRole("link", { name: "Search food" }),
       page.getByTestId("log-bar-photo"),
     ])
       expect(await height(el)).toBeGreaterThanOrEqual(44);
