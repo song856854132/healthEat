@@ -235,12 +235,15 @@ test("an account: grant Curator, suspend and reactivate, and a refusal is explai
   await expect(page.getByTestId("user-status")).toContainText("Active");
   await expect(page.getByRole("button", { name: "Suspend account" })).toBeVisible();
 
-  const save = page.getByRole("button", { name: "Save roles" });
-  await expect(save).toBeDisabled(); // nothing changed yet
-  await page.getByRole("checkbox", { name: /Curator/ }).check();
-  await save.click();
-  await expect(page.getByTestId("user-role-form").getByRole("status")).toHaveText("Roles saved.");
+  // v2 UI design (T43): one row a role, each with its own Grant or Revoke.
+  const roles = page.getByTestId("user-role-form");
+  await expect(roles.getByTestId("role-member")).toContainText("Every account is a Member");
+  await expect(roles.getByTestId("role-curator")).toContainText("Not granted");
+  await page.getByRole("button", { name: "Grant Curator" }).click();
+  await expect(roles.getByRole("status")).toHaveText("Curator granted.");
   await expect(page.getByTestId("user-roles")).toHaveText("Member, Curator");
+  await expect(roles.getByTestId("role-curator")).toContainText("Granted");
+  await expect(page.getByRole("button", { name: "Revoke Curator" })).toBeVisible();
 
   await page.getByRole("button", { name: "Suspend account" }).click();
   await expect(page.getByTestId("user-status")).toContainText("Suspended");
@@ -254,11 +257,21 @@ test("an account: grant Curator, suspend and reactivate, and a refusal is explai
   await page.route("**/api/admin/users/spam_bot/roles", (route) =>
     route.fulfill({ status: 409, json: { error: "last_admin" } }),
   );
-  await page.getByRole("checkbox", { name: /Admin: manages accounts/ }).check();
-  await save.click();
-  await expect(page.getByTestId("user-role-form").getByRole("alert")).toContainText(
-    "no active Admin",
-  );
+  await page.getByRole("button", { name: "Grant Admin" }).click();
+  await page.getByRole("button", { name: "Confirm: grant Admin" }).click();
+  await expect(roles.getByRole("alert")).toContainText("no active Admin");
+  await expect(page.getByTestId("user-roles")).toHaveText("Member, Curator");
+
+  // Revoke sends the set without that role.
+  await page.unroute("**/api/admin/users/spam_bot/roles");
+  await page.getByRole("button", { name: "Revoke Curator" }).click();
+  await expect(roles.getByRole("status")).toHaveText("Curator revoked.");
+  await expect(page.getByTestId("user-roles")).toHaveText("Member");
+  expect(writes.at(-1)).toEqual({
+    method: "PUT",
+    path: "/api/admin/users/spam_bot/roles",
+    body: { roles: ["member"] },
+  });
 });
 
 test("your own account: Admin, suspension and deletion are not offered", async ({ page }) => {
@@ -266,7 +279,9 @@ test("your own account: Admin, suspension and deletion are not offered", async (
   await mockAccountRoutes(page, accounts);
   await page.goto(`/admin/users/${ADMIN}`);
   await expect(page.getByTestId("user-facts")).toContainText("(you)", { timeout: 30_000 });
-  await expect(page.getByRole("checkbox", { name: /Admin: manages accounts/ })).toBeDisabled();
+  const revoke = page.getByRole("button", { name: "Revoke Admin" });
+  await expect(revoke).toBeDisabled();
+  await expect(revoke).toHaveAccessibleDescription(/cannot remove Admin from your own account/);
   await expect(page.getByRole("button", { name: "Suspend account" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Delete account…" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Delete account on your profile" })).toHaveAttribute(
@@ -295,7 +310,7 @@ test("delete an account after typing its username; an unknown account says so", 
   expect(res?.status()).toBe(404);
 });
 
-test("Save roles never undoes a role change another Admin made after the page opened", async ({
+test("a Grant or Revoke never undoes a role change another Admin made after the page opened", async ({
   page,
 }) => {
   const { accounts } = await asAdmin(page);
@@ -305,15 +320,80 @@ test("Save roles never undoes a role change another Admin made after the page op
 
   // Meanwhile another Admin revokes Curator from dana_rd.
   accounts.find((a) => a.username === "dana_rd")!.roles = ["member"];
-  await page.getByRole("checkbox", { name: /Admin: manages accounts/ }).check();
-  await page.getByRole("button", { name: "Save roles" }).click();
+  await page.getByRole("button", { name: "Grant Admin" }).click();
+  await page.getByRole("button", { name: "Confirm: grant Admin" }).click();
   await expect(page.getByTestId("user-role-form").getByRole("alert")).toContainText(
     "Another Admin changed this account",
   );
   expect(writes).toEqual([]);
-  // The page now shows the roles as stored, so a second save cannot bring Curator back.
+  // The page now shows the roles as stored, so the next press cannot bring Curator back.
   await expect(page.getByTestId("user-roles")).toHaveText("Member");
-  await expect(page.getByRole("checkbox", { name: /Curator/ })).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Grant Curator" })).toBeVisible();
+  await page.getByRole("button", { name: "Grant Admin" }).click();
+  await page.getByRole("button", { name: "Confirm: grant Admin" }).click();
+  await expect(page.getByTestId("user-roles")).toHaveText("Member, Admin");
+  expect(writes.map((w) => w.body)).toEqual([{ roles: ["member", "admin"] }]);
+});
+
+// The API refuses only a revoke that would leave no active Admin; a double click is one change; a
+// change another Admin already made is said as such, not "make your change again" (a second press
+// would undo it); the rows fit a phone.
+test("roles on another Admin: last-Admin refusal on Revoke, a double click, a change already made", async ({
+  page,
+}) => {
+  const { accounts } = await asAdmin(page);
+  accounts.push(account("ops_admin", { roles: ["member", "admin"], activeRole: "admin" }));
+  const writes = await mockAccountRoutes(page, accounts);
+  await page.goto("/admin/users/ops_admin");
+  const roles = page.getByTestId("user-role-form");
+  const revokeAdmin = page.getByRole("button", { name: "Revoke Admin" });
+  await expect(revokeAdmin).toBeEnabled({ timeout: 30_000 });
+
+  await page.route("**/api/admin/users/ops_admin/roles", (route) =>
+    route.fulfill({ status: 409, json: { error: "last_admin" } }),
+  );
+  // Admin asks first; Cancel sends nothing.
+  await revokeAdmin.click();
+  await expect(page.getByTestId("admin-confirm")).toContainText("Revoke Admin from ops_admin?");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("admin-confirm")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await revokeAdmin.click();
+  await page.getByRole("button", { name: "Confirm: revoke Admin" }).click();
+  await expect(roles.getByRole("alert")).toContainText("no active Admin");
+  await expect(page.getByTestId("user-roles")).toHaveText("Member, Admin");
+  await page.unroute("**/api/admin/users/ops_admin/roles");
+
+  // A double click grants once; it does not grant and revoke.
+  await page.getByRole("button", { name: "Grant Curator" }).dblclick();
+  await expect(roles.getByRole("status")).toHaveText("Curator granted.");
+  await expect(page.getByTestId("user-roles")).toHaveText("Member, Curator, Admin");
+  expect(writes.filter((w) => w.path.endsWith("/roles"))).toHaveLength(1);
+  // Focus comes back to the button that was pressed.
+  await expect(page.getByRole("button", { name: "Revoke Curator" })).toBeFocused();
+
+  // Another Admin revokes Curator meanwhile; pressing Revoke Curator here says it is done already.
+  accounts.find((a) => a.username === "ops_admin")!.roles = ["member", "admin"];
+  await page.getByRole("button", { name: "Revoke Curator" }).click();
+  await expect(roles.getByRole("status")).toHaveText(
+    "Curator is already revoked (another Admin did it).",
+  );
+  await expect(roles.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByTestId("user-roles")).toHaveText("Member, Admin");
+  expect(writes.filter((w) => w.path.endsWith("/roles"))).toHaveLength(1);
+
+  // The username deleted and registered again by someone else: nothing is written to the stranger.
+  accounts.find((a) => a.username === "ops_admin")!.createdAt = "2026-12-01T09:00:00.000Z";
+  await page.getByRole("button", { name: "Grant Curator" }).click();
+  await expect(roles.getByRole("alert")).toContainText("registered again by someone else");
+  expect(writes.filter((w) => w.path.endsWith("/roles"))).toHaveLength(1);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
 });
 
 test("the Admin profile on /profile: counters shown, the note saved, never to another account", async ({
