@@ -13,12 +13,6 @@ export type Validate = (
 ) => { ok: true; body: unknown } | { ok: false; errors: FormErrors };
 
 /**
- * Given the body the server rejected and the paths its validation_error named, a corrected body to
- * send once more, or undefined to show the errors as they are.
- */
-export type Retry = (body: unknown, invalidPaths: readonly string[]) => unknown;
-
-/**
  * Shared flow of /login and /register: validate, POST, store the returned account, and leave the
  * page once signed in. `fields` are the inputs the page renders (server errors for anything else
  * become the form-level message).
@@ -27,7 +21,6 @@ export function useAuthForm(
   path: "/api/auth/register" | "/api/auth/login",
   fields: readonly string[],
   validate: Validate,
-  retry?: Retry,
 ) {
   const { recheck, setMe } = useAuth();
   const router = useRouter();
@@ -59,11 +52,7 @@ export function useAuthForm(
     busy.current = true;
     setPending(true);
     setErrors({ fields: {} });
-    let result = await postAuth(path, checked.body, fields);
-    if (!result.ok && retry) {
-      const again = retry(checked.body, result.invalidPaths);
-      if (again !== undefined) result = await postAuth(path, again, fields);
-    }
+    const result = await postAuth(path, checked.body, fields);
     if (result.ok) {
       // Stay pending until the redirect leaves the page: a second submit would re-register (409) or
       // send a second login.
