@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminUserDetail, Role } from "@healtheat/shared";
 import { useAuth } from "../../../auth-context";
@@ -168,6 +168,14 @@ function Roles({
   const [confirming, setConfirming] = useState<Role | null>(null);
   const busy = useRef(false);
   const buttons = useRef<Partial<Record<Role, HTMLButtonElement | null>>>({});
+  // The role whose button was pressed: once the save ends and the buttons are enabled again (after
+  // the commit, not in a timer that can run before it), focus goes back to it.
+  const pressed = useRef<Role | null>(null);
+  useEffect(() => {
+    if (pending !== null || pressed.current === null) return;
+    buttons.current[pressed.current]?.focus();
+    pressed.current = null;
+  }, [pending]);
   const held = new Set(detail.user.roles);
 
   async function toggle(role: Role) {
@@ -218,9 +226,9 @@ function Roles({
       } else setError(result.failure.message);
     } finally {
       busy.current = false;
+      // The pressed button was disabled while saving, which drops focus: the effect gives it back.
+      pressed.current = role;
       setPending(null);
-      // The pressed button was disabled while saving, which drops focus: give it back.
-      requestAnimationFrame(() => buttons.current[role]?.focus());
     }
   }
 
