@@ -366,6 +366,11 @@ test("tabs and pages live in the URL; ignored phrases can still be mapped, mappe
     "href",
     "/curate/unmatched?page=3",
   );
+  // Previous goes to the last page, not to another page past the end.
+  await expect(page.getByRole("link", { name: "← Previous" })).toHaveAttribute(
+    "href",
+    "/curate/unmatched?page=3",
+  );
   await page.getByRole("link", { name: "Go to page 1" }).click();
   await expect(page).toHaveURL(/\/curate\/unmatched$/);
 });
@@ -377,8 +382,10 @@ test("a page that exists but comes back empty says so without claiming it is pas
   await asCurator(page, { lists: { new: { tokens: [], total: 25 } } });
   await page.goto("/curate/unmatched");
   const empty = page.getByTestId("unmatched-empty");
-  await expect(empty).toHaveText("No phrases on this page.", { timeout: 30_000 });
+  await expect(empty).toContainText("No phrases on this page.", { timeout: 30_000 });
   await expect(empty.getByRole("link")).toHaveCount(0);
+  // Page 1 offers a reload rather than a dead end.
+  await expect(empty.getByRole("button", { name: "Load this page again" })).toBeVisible();
 });
 
 test("empty lists say so, and a failed load offers Try again", async ({ page }) => {
@@ -552,16 +559,16 @@ test("one map at a time: the other rows wait while a map re-matches, and focus l
   await expect(rows.nth(1).getByRole("button", { name: /^Map/ })).toBeDisabled();
   // The waiting row says which re-match it waits for; Ignore needs no re-match and stays available.
   await expect(rows.nth(1).getByTestId("unmatched-map-waits")).toHaveText(
-    "Map waits until the Milk re-match finishes.",
+    "Map waits while the Milk re-match runs.",
   );
   await expect(rows.nth(0).getByTestId("unmatched-map-waits")).toHaveCount(0);
   // The disabled Map is skipped by Tab, so the select, which keeps focus, carries the reason.
   await expect(rows.nth(1).getByLabel(/^Allergen for /)).toHaveAccessibleDescription(
-    "Map waits until the Milk re-match finishes.",
+    "Map waits while the Milk re-match runs.",
   );
   // One live message says it once for the page, rather than once per waiting row.
   await expect(page.getByTestId("unmatched-announce")).toHaveText(
-    "Map waits until the Milk re-match finishes.",
+    "Other phrases’ Map waits while the Milk re-match runs.",
   );
   await expect(rows.nth(1).getByRole("button", { name: /^Ignore/ })).toBeEnabled();
   release();
@@ -657,6 +664,9 @@ test("one heavy job at a time: a running Continue holds the other rows' Map, and
     .selectOption({ label: "Gluten" });
   await rows.nth(1).getByRole("button", { name: /^Map/ }).click();
   await expect(resume).toBeDisabled();
+  await expect(rows.nth(0).getByTestId("unmatched-continue-waits")).toHaveText(
+    "Continue waits while the Gluten re-match runs.",
+  );
   releaseMap();
   await expect(rows.nth(1).getByTestId("unmatched-mapped")).toBeVisible();
   await expect(resume).toBeEnabled();
@@ -674,7 +684,35 @@ test("one heavy job at a time: a running Continue holds the other rows' Map, and
   });
   await resume.click();
   await expect(rows.nth(2).getByRole("button", { name: /^Map/ })).toBeDisabled();
+  await expect(rows.nth(2).getByTestId("unmatched-map-waits")).toHaveText(
+    "Map waits while the Milk re-match runs.",
+  );
   releaseContinue();
   await expect(rows.nth(0).getByTestId("rematch-done")).toBeVisible();
   await expect(rows.nth(2).getByRole("button", { name: /^Map/ })).toBeEnabled();
+  await expect(page.getByTestId("unmatched-announce")).toHaveText(
+    "The re-match finished. Map is available again.",
+  );
+});
+
+// A map that is refused, or whose pass runs out of time, has not finished the re-match: the page's
+// live message must not say it has.
+test("the live message says the re-match finished only when it did", async ({ page }) => {
+  await asCurator(page, {
+    lists: { new: { tokens: NEW } },
+    answers: [{ status: 409, json: { error: "token_excluded" } }, mapped(MILK_ID, false)],
+  });
+  await page.goto("/curate/unmatched");
+  const rows = page.getByTestId("unmatched-row");
+  const announce = page.getByTestId("unmatched-announce");
+  await rows
+    .nth(0)
+    .getByLabel(/^Allergen for /)
+    .selectOption({ label: "Milk" }, { timeout: 30_000 });
+  await rows.nth(0).getByRole("button", { name: /^Map/ }).click();
+  await expect(rows.nth(0).getByTestId("unmatched-row-error")).toBeVisible();
+  await expect(announce).toHaveText("Map is available again.");
+  await rows.nth(0).getByRole("button", { name: /^Map/ }).click();
+  await expect(rows.nth(0).getByTestId("unmatched-mapped")).toBeVisible();
+  await expect(announce).toHaveText("Map is available again.");
 });
