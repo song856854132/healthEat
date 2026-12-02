@@ -1,6 +1,6 @@
 /* Home (T30), laid out as the v2 UI design's visitor and Member Home artboards (T32; the design's
    healtheat.css, its "NEW" blocks, scoped here). Colours come from the tokens in globals.css (--ink,
-   --paper, --line, --danger); nothing is told apart by hue alone. */
+   --paper, --line, --control-line, --danger); nothing is told apart by hue alone. */
 
 /* Visitor and Member Home use the 720px column of globals.css; Curator and Admin Home keep 880px
    (.wide). .home is the root of both Home views; it scopes the element selectors below. */
