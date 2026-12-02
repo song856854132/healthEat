@@ -689,7 +689,16 @@ test("a sign-out part way through sends nothing more and takes the member to log
     ]),
   ]);
   await mockSearch(page);
-  const posts = await mockLogPosts(page, [401]);
+  // The session really ends while the items are logged (another tab logs out): the first log answers
+  // the API's 401, and the login page then finds no session. With the cookie still valid, the login
+  // page would send the member back to Home.
+  const posts: unknown[] = [];
+  await page.route("**/api/users/me/logs", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    posts.push(route.request().postDataJSON());
+    await page.request.post("/api/auth/logout");
+    return route.fulfill({ status: 401, json: { error: "unauthenticated" } });
+  });
   await openPanel(page);
   await page.getByTestId("photo-input").setInputFiles(await photoFile(page, 400, 300));
   await expect(
