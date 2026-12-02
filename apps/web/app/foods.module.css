@@ -1,5 +1,5 @@
 /* Search, Results and Details. A module, not globals.css, so these pages own their styles.
-   Colours come from the tokens in globals.css (--ink, --paper, --line); the rest is local. */
+   Colours come from the tokens in globals.css (--ink, --paper, --line, --control-line); the rest is local. */
 
 .wide {
   max-width: 880px;
@@ -28,7 +28,7 @@
   font: inherit;
   color: inherit;
   background: transparent;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   padding: 6px 10px;
   min-height: 40px;
@@ -294,4 +294,25 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   flex-basis: 100%;
+}
+
+/* Phone widths (T34): the search, portion and log controls, each result's "Log this" and the pager links
+   are 44px targets (this module sizes its controls at 40px, which outranks the global phone rule, so
+   these say it themselves). */
+@media (max-width: 600px) {
+  .searchForm input,
+  .searchForm select,
+  .searchForm button,
+  .portionRow select,
+  .portionRow input,
+  .logForm select,
+  .primary {
+    min-height: 44px;
+  }
+  .pager a,
+  .logLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
