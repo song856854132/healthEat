@@ -27,7 +27,7 @@
 .columns,
 .row {
   display: grid;
-  grid-template-columns: minmax(7rem, 10rem) auto minmax(0, 1fr) 3.5rem;
+  grid-template-columns: minmax(7rem, 10rem) auto minmax(0, 1fr) 4.5rem;
   align-items: center;
   gap: 4px 12px;
 }

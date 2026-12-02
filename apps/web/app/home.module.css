@@ -2,16 +2,10 @@
    healtheat.css, its "NEW" blocks, scoped here). Colours come from the tokens in globals.css (--ink,
    --paper, --line, --danger); nothing is told apart by hue alone. */
 
-/* Visitor and Member Home use the 720px column of globals.css; Curator and Admin Home keep 880px. */
-.main {
-  display: block;
-}
+/* Visitor and Member Home use the 720px column of globals.css; Curator and Admin Home keep 880px
+   (.wide). .home is the root of both Home views; it scopes the element selectors below. */
 .wide {
   max-width: 880px;
-}
-/* The root of both Home views; it scopes the element selectors below (CSS modules need a class). */
-.home {
-  display: block;
 }
 
 .home h2 {
@@ -213,6 +207,19 @@
   .home :global(.button-link),
   .home button {
     min-height: 44px;
+  }
+  .actions a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* The pinned log bar covers the bottom of the screen: a control that gets keyboard focus scrolls
+     clear of it (WCAG 2.2, 2.4.11). */
+  .home a,
+  .home button,
+  .home input,
+  .home select {
+    scroll-margin-bottom: 9rem;
   }
   .logBar {
     position: sticky;

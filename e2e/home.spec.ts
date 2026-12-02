@@ -9,6 +9,9 @@ import {
 } from "../packages/shared/src/index";
 import { makeAccount } from "./helpers";
 
+// Dates on Home are formatted in the browser's zone; the fixtures are at noon UTC.
+test.use({ timezoneId: "UTC" });
+
 // Lane B (T30, with T19's bands): Home at `/`. The first spec of each view runs against the real
 // stack; the rest answer the Home routes from mocks so every state is deterministic. Every mock is
 // parsed with the shared schema, so it cannot drift from the API contract.
@@ -56,8 +59,12 @@ test("anonymous Home: the live feed, the example week and a way in, from the rea
     await home.locator("section").evaluateAll((s) => s.map((x) => x.getAttribute("data-testid"))),
   ).toEqual(["example-week", "public-feed", "start-week"]);
 
-  // No log bar for visitors: Register (the one filled button) and Log in, at the top and the end.
+  // No log bar for visitors: Register and Log in at the top and the end, the top Register the one
+  // filled button; search is public, so it is offered at the top too.
   await expect(page.getByTestId("log-bar")).toHaveCount(0);
+  await expect(home.locator(".button-link.primary")).toHaveCount(1);
+  await expect(home.locator(".button-link.primary")).toHaveText("Register");
+  await expect(home.getByRole("link", { name: "Search foods" })).toHaveAttribute("href", "/search");
   await expect(
     page.getByTestId("start-week").getByRole("link", { name: "Log in" }),
   ).toHaveAttribute("href", "/login");
@@ -399,7 +406,7 @@ test("Member Home: the alert strip, today's calorie meter and the exposure meter
   await expect(alert).toContainText("Soy detected today in Mock dark chocolate", {
     timeout: 30_000,
   });
-  await expect(alert.locator("p").first()).toHaveText("Allergy alert");
+  await expect(alert.locator("p").first()).toHaveText("Avoid list alert");
   await expect(alert.getByRole("link", { name: "Open today’s log" })).toHaveAttribute(
     "href",
     "/log",
@@ -456,7 +463,11 @@ test("close the gap suggests foods for the lowest band, and for any other low ba
     timeout: 30_000,
   });
   await expect(gapSection.getByTestId("gap-lead")).toHaveText(
-    "Vitamin E was low this week, at 41% of your target. These foods add the most vitamin E per calorie and contain nothing you avoid.",
+    "Vitamin E was low this week, at 41% of your target.",
+  );
+  // Said only once there are foods, and as an exclusion: the allergen match can miss.
+  await expect(gapSection.getByTestId("gap-foods-lead")).toHaveText(
+    "These foods add the most vitamin E per calorie, leaving out any matched to an allergen you avoid.",
   );
   const foods = gapSection.getByTestId("gap-foods");
   await expect(foods.getByRole("link", { name: "Mock sunflower seeds" })).toHaveAttribute(
@@ -499,10 +510,12 @@ test("the calorie meter goes by whether today was logged, not by its total, and 
   );
   const meter = page.getByTestId("calorie-meter").getByRole("img");
   await expect(meter.locator("span[style*='width: 0']")).toHaveCount(0);
-  // An exposure row with no hits draws its zones but no fill either.
+  // An exposure row with no hits draws its zones but no fill either, and reads Light.
   await expect(
     page.getByTestId("exposure-row").first().getByRole("img").locator("span[style*='width']"),
   ).toHaveCount(0);
+  await expect(page.getByTestId("exposure-row").first()).toHaveAttribute("data-zone", "light");
+  await expect(page.getByTestId("exposure-row").first().locator("strong")).toHaveText("Light");
 
   answer = at(0, false);
   await page.reload();
@@ -510,6 +523,10 @@ test("the calorie meter goes by whether today was logged, not by its total, and 
     "Nothing logged today yet. Your band is 1,900 to 2,300 kcal, set by you.",
     { timeout: 30_000 },
   );
+  // A screen reader hears the same thing.
+  await expect(
+    page.getByRole("img", { name: "Nothing logged today yet; your band is 1,900 to 2,300 kcal" }),
+  ).toBeVisible();
 });
 
 test("Member Home offers Try again when the summary fails", async ({ page }) => {
