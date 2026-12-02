@@ -42,8 +42,8 @@ export function AdminHome({ me }: { me: MeResponse }) {
     <div className={styles.view} data-testid="admin-home">
       <h1>Accounts</h1>
       <p className="lede">
-        Accounts on healthEat. Grant or revoke Curator and Admin, suspend or reactivate an account,
-        or delete it with the same cascade as a self-delete.
+        Grant or revoke Curator and Admin, suspend or reactivate an account, or delete it with the
+        same cascade as a self-delete.
       </p>
       {overview.kind === "loading" ? (
         <p className={styles.status} role="status">

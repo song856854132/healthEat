@@ -47,7 +47,7 @@ const EMPTY: Record<TokenStatus, string> = {
  */
 export function UnmatchedQueue({ query }: { query: UnmatchedPageQuery }) {
   return (
-    <RoleGate role="curator" title="Unmatched ingredients">
+    <RoleGate role="curator" title="Unmatched ingredients" wide>
       {() => <Queue query={query} />}
     </RoleGate>
   );

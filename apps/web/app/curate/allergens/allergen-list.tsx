@@ -12,7 +12,7 @@ import stack from "../../stack.module.css";
 /** The whole dictionary, each entry linking to its editor, with "Continue re-match" where one is unfinished. */
 export function AllergenList() {
   return (
-    <RoleGate role="curator" title="Allergen dictionary">
+    <RoleGate role="curator" title="Allergen dictionary" wide>
       {() => <Dictionary />}
     </RoleGate>
   );

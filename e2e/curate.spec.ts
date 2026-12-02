@@ -148,6 +148,34 @@ test("Curator Home: with two re-matches unfinished, one runs at a time and the o
   await expect(page.getByTestId("rematch-summary")).toContainText("1 re-match is unfinished");
 });
 
+// A Continue that fails releases the one-at-a-time lock, so the other entry's Continue is not stuck.
+test("Curator Home: a failed Continue frees the other re-match", async ({ page }) => {
+  const dictionary = structuredClone(DICTIONARY);
+  dictionary.allergens[1].rematchPending = true;
+  await asCurator(page, dictionary);
+  await page.route("**/api/curate/allergens/*/rematch", (route) =>
+    route.fulfill({ status: 503, json: { error: "database_unavailable" } }),
+  );
+  await page.goto("/");
+  await expect(page.getByTestId("rematch-row")).toHaveCount(2, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Continue re-match for Gluten" }).click();
+  await expect(page.getByTestId("rematch-row").nth(0).getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue re-match for Milk" })).toBeEnabled();
+  await expect(page.getByTestId("rematch-waits")).toHaveCount(0);
+});
+
+test("Curator Home with an empty unmatched queue says none wait", async ({ page }) => {
+  await asCurator(page);
+  await page.route("**/api/curate/unmatched*", (route) =>
+    route.fulfill({ json: UnmatchedListResponse.parse({ tokens: [], page: 1, total: 0 }) }),
+  );
+  await page.goto("/");
+  await expect(page.getByTestId("unmatched-count")).toHaveText(
+    "No ingredient phrases wait for review.",
+    { timeout: 30_000 },
+  );
+});
+
 // v2 UI design (T38): on a phone the dictionary tables are labelled lists, with nothing to scroll
 // sideways. On Curator Home the re-match column moved to "Re-match left unfinished" (T40).
 test("on a phone, Curator Home and the dictionary list each allergen with its column names", async ({
