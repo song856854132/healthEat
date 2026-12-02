@@ -176,15 +176,6 @@
   min-width: 0;
   display: contents;
 }
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.check input {
-  margin-top: 4px;
-  flex: none;
-}
 
 /* User detail's roles (T43): one row a role, its state and its Grant or Revoke button. */
 .roleRows {
@@ -194,7 +185,8 @@
 }
 .roleRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* Fixed state and action columns, so they line up from row to row. */
+  grid-template-columns: minmax(0, 1fr) 6.5rem 10.5rem;
   align-items: center;
   gap: 4px 12px;
   padding: 10px 0;
@@ -218,6 +210,7 @@
 .roleAction button {
   margin: 0;
   white-space: nowrap;
+  width: 100%;
 }
 .roleNote {
   grid-column: 1 / -1;

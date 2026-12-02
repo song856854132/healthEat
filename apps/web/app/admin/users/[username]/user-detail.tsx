@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminUserDetail, Role } from "@healtheat/shared";
 import { useAuth } from "../../../auth-context";
+import { confirmSession } from "../../../profile/session";
 import { Field } from "../../../field";
 import { RoleGate } from "../../../role-gate";
 import { deleteUser, getUser, setRoles, setStatus } from "../../../lib/admin";
@@ -128,6 +129,9 @@ function Facts({ detail, self }: { detail: AdminUserDetail; self: boolean }) {
 const ROLES_MOVED =
   "Another Admin changed this account's roles since you opened it. Nothing was saved; the roles below are as stored now. Make your change again.";
 
+const REUSED =
+  "This account was deleted and its username registered again by someone else. Nothing was saved; reload the page to see the new account.";
+
 const sameRoles = (a: readonly Role[], b: readonly Role[]) =>
   orderedRoles(a).join() === orderedRoles(b).join();
 
@@ -142,7 +146,10 @@ const ROLE_HINTS: Record<Role, string> = {
  * Grant or revoke Curator and Admin, one role a press (v2 UI design, artboard "16. User detail"; T43);
  * Member is implicit for every account (RoleUpdateInput). The PUT replaces the whole role set, and the
  * API only catches a change made during its own request, so each press reads the account again first:
- * a role another Admin granted or revoked after this page loaded is never silently undone.
+ * a role another Admin granted or revoked after this page loaded is not undone (a change landing
+ * between that read and the PUT still can be: closing it needs an expected-roles check in the API,
+ * lane A). The read also checks it is the same account (a deleted username can be registered again),
+ * and the session is still the Admin this page was opened by. Admin itself asks for a confirmation.
  */
 function Roles({
   detail,
@@ -153,29 +160,48 @@ function Roles({
   self: boolean;
   onWritten: (d: AdminUserDetail) => void;
 }) {
-  const { recheck } = useAuth();
+  const { me, recheck } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState<Role | null>(null);
+  // Admin is granted or revoked in two steps: the row's button arms it, Confirm sends it.
+  const [confirming, setConfirming] = useState<Role | null>(null);
   const busy = useRef(false);
+  const buttons = useRef<Partial<Record<Role, HTMLButtonElement | null>>>({});
   const held = new Set(detail.user.roles);
 
   async function toggle(role: Role) {
     if (busy.current) return;
     busy.current = true;
     setPending(role);
+    setConfirming(null);
     setError(null);
     setDone(null);
     const granting = !held.has(role);
     try {
+      const switched = await confirmSession(recheck, me?.user.username ?? "");
+      if (switched) {
+        setError(switched);
+        return;
+      }
       const fresh = await getUser(detail.user.username);
       if (!fresh.ok) {
         setError(fresh.failure.message);
         return;
       }
+      if (fresh.data.user.createdAt !== detail.user.createdAt) {
+        setError(REUSED);
+        return;
+      }
       if (!sameRoles(fresh.data.user.roles, detail.user.roles)) {
         onWritten(fresh.data);
-        setError(ROLES_MOVED);
+        // Another Admin already made this very change: say so, not "make your change again" (one
+        // press of the button now in that place would undo it).
+        if (fresh.data.user.roles.includes(role) === granting)
+          setDone(
+            `${ROLE_LABELS[role]} is already ${granting ? "granted" : "revoked"} (another Admin did it).`,
+          );
+        else setError(ROLES_MOVED);
         // Another Admin changed your own roles: the nav's view switch must follow.
         if (self) void recheck();
         return;
@@ -193,6 +219,8 @@ function Roles({
     } finally {
       busy.current = false;
       setPending(null);
+      // The pressed button was disabled while saving, which drops focus: give it back.
+      requestAnimationFrame(() => buttons.current[role]?.focus());
     }
   }
 
@@ -225,14 +253,38 @@ function Roles({
               <span className={styles.roleAction}>
                 <button
                   type="button"
-                  onClick={() => void toggle(r)}
+                  ref={(el) => {
+                    buttons.current[r] = el;
+                  }}
+                  // A double click's second click would undo the first once its label has flipped.
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    if (r === "admin") setConfirming(confirming === "admin" ? null : "admin");
+                    else void toggle(r);
+                  }}
+                  aria-expanded={r === "admin" ? confirming === "admin" : undefined}
                   disabled={pending !== null || ownAdmin}
                   aria-busy={pending === r || undefined}
                   aria-describedby={ownAdmin ? "own-admin-note" : undefined}
                 >
-                  {pending === r ? "Saving…" : action}
+                  {pending === r ? `${has ? "Revoking" : "Granting"} ${ROLE_LABELS[r]}…` : action}
                 </button>
               </span>
+              {r === "admin" && confirming === "admin" ? (
+                <div className={styles.roleNote} data-testid="admin-confirm">
+                  <p>
+                    {has
+                      ? `Revoke Admin from ${detail.user.username}? They will no longer manage accounts.`
+                      : `Grant Admin to ${detail.user.username}? An Admin can suspend, delete and change the roles of every account, other Admins included.`}
+                  </p>
+                  <button type="button" onClick={() => void toggle("admin")}>
+                    {has ? "Confirm: revoke Admin" : "Confirm: grant Admin"}
+                  </button>{" "}
+                  <button type="button" onClick={() => setConfirming(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
               {ownAdmin ? (
                 <p id="own-admin-note" className={styles.roleNote}>
                   You cannot remove Admin from your own account. Grant Admin to another account, and
@@ -243,11 +295,10 @@ function Roles({
           );
         })}
       </ul>
-      {done ? (
-        <p role="status" className="hint" data-testid="role-done">
-          {done}
-        </p>
-      ) : null}
+      {/* Always in the page, so a screen reader hears the text when it changes. */}
+      <p role="status" className="hint" data-testid="role-done">
+        {done}
+      </p>
       <p className={styles.note}>
         A revoked role keeps its profile; if it was the account’s view, the account goes back to the
         Member view.
