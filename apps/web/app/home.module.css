@@ -1,4 +1,4 @@
-/* Home (T30). Colours come from the tokens in globals.css (--ink, --paper, --line, --danger). */
+/* Home (T30). Colours come from the tokens in globals.css (--ink, --paper, --line, --control-line, --danger). */
 
 .wide {
   max-width: 880px;
@@ -201,13 +201,25 @@ ol.countList .count {
   font: inherit;
   color: inherit;
   background: transparent;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   padding: 6px 10px;
 }
 .logBar button {
   margin-right: 0;
   min-height: 40px;
+}
+/* Phone widths (T34): the log bar's search box, button and links are 44px targets. */
+@media (max-width: 600px) {
+  .logBar input,
+  .logBar button {
+    min-height: 44px;
+  }
+  .logBar a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 @media (max-width: 520px) {
   .logBar {
