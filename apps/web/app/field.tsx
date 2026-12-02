@@ -5,10 +5,12 @@ type FieldProps = {
   label: string;
   error?: string;
   hint?: string;
+  /** Announce the error when it appears (role="alert"), for one raised on submit with focus unmoved. */
+  alert?: boolean;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "id">;
 
 /** Labelled input with its error and hint wired up through aria-describedby. */
-export function Field({ name, label, error, hint, ...input }: FieldProps) {
+export function Field({ name, label, error, hint, alert, ...input }: FieldProps) {
   const id = `field-${name}`;
   // Only ids that are rendered: the hint is hidden while an error shows.
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
@@ -28,7 +30,7 @@ export function Field({ name, label, error, hint, ...input }: FieldProps) {
         </p>
       ) : null}
       {error ? (
-        <p id={`${id}-error`} className="field-error">
+        <p id={`${id}-error`} className="field-error" role={alert ? "alert" : undefined}>
           {error}
         </p>
       ) : null}
