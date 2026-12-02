@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { AdminUserDetail, AdminUserListResponse } from "../packages/shared/src/index";
 import type { AdminUserView, Role } from "../packages/shared/src/index";
 import { AdminProfileView } from "../packages/shared/src/index";
+import { expectStackedRow, expectTableRow } from "./helpers";
 import { ADMIN_PROFILE, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Admin Home and the account pages, /admin/users and /admin/users/[username]
@@ -122,6 +123,66 @@ test("Admin Home: counts by role and status, the user table, and your changes", 
 
   await page.getByTestId("nav-users").click();
   await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 30_000 });
+});
+
+// v2 UI design (T38): on a phone the account tables are labelled lists, with nothing to scroll sideways.
+test("on a phone, Admin Home and Users list each account with its column names", async ({
+  page,
+}) => {
+  await asAdmin(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("admin-home")).toBeVisible({ timeout: 30_000 });
+  // Rows with more than one thing in a cell: two role chips, the link and "(you)", two status chips.
+  for (const n of [0, 1, 2]) {
+    await expectStackedRow(page.getByTestId("user-row").nth(n), [
+      "Username",
+      "Roles",
+      "Status",
+      "Joined",
+    ]);
+  }
+
+  await page.goto("/admin/users");
+  await expect(page.getByTestId("user-row")).toHaveCount(3, { timeout: 30_000 });
+  await expectStackedRow(page.getByTestId("user-row").nth(2), [
+    "Username",
+    "Email",
+    "Roles",
+    "Status",
+    "Joined",
+  ]);
+
+  // On a wide screen both are tables again, with their column headers.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("columnheader", { name: "Email" })).toBeVisible();
+  await expectTableRow(page.getByTestId("user-row").first());
+  await page.goto("/");
+  await expect(page.getByRole("columnheader", { name: "Joined" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectTableRow(page.getByTestId("user-row").first());
+});
+
+// T38: the longest username (24 characters, no break point) and a long email wrap in a stacked row on
+// a small phone; on a tablet the Email column keeps its 160px and the table scrolls in its wrapper.
+test("a long username and email wrap on a small phone, and Email keeps its width on a tablet", async ({
+  page,
+}) => {
+  const long = account("university_student_2026x", {
+    email: "a.very.long.mailbox.name.for.the.layout.check@example.com",
+  });
+  await asAdmin(page, [long, ...structuredClone(ACCOUNTS)]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/admin/users");
+  const row = page.getByTestId("user-row").first();
+  await expect(row).toContainText("university_student_2026x", { timeout: 30_000 });
+  await expectStackedRow(row, ["Username", "Email", "Roles", "Status", "Joined"]);
+
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expectTableRow(row);
+  const email = row.getByRole("cell").first();
+  expect((await email.boundingBox())!.width).toBeGreaterThanOrEqual(160);
 });
 
 test("Users: filters and the page live in the URL, and the API gets them", async ({ page }) => {

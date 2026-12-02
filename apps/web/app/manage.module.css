@@ -66,6 +66,10 @@
   font-size: 0.85rem;
   opacity: 0.85;
   overflow-wrap: anywhere;
+}
+/* On the cell, not the inline .phrases span (min-width does not apply to inline boxes): the column
+   keeps 160px on a wide screen, and the table scrolls in its wrapper instead of breaking every word. */
+.phrasesCell {
   min-width: 160px;
 }
 
