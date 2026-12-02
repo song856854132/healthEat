@@ -33,8 +33,11 @@
   padding: 4px 0 4px 12px;
   margin: 16px 0;
 }
+/* 4px each side so a focus ring at the table's edge is not clipped by the scroll box. */
 .tableWrap {
   overflow-x: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
 }
 .table {
   width: 100%;
