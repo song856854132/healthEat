@@ -1,4 +1,4 @@
-/* /profile. Colours come from the tokens in globals.css (--ink, --paper, --line, --danger). */
+/* /profile. Colours come from the tokens in globals.css (--ink, --paper, --line, --control-line, --danger). */
 
 .facts {
   display: grid;
@@ -51,7 +51,7 @@
 .control {
   font: inherit;
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;

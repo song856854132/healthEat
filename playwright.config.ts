@@ -16,11 +16,20 @@ const localStack = process.env.BASE_URL
       reuseExistingServer: false,
       stdout: "pipe" as const,
       stderr: "pipe" as const,
+      // SIGTERM, not Playwright's default SIGKILL, so local-stack.mjs stops MongoDB and removes its data
+      // directory (#44); SIGKILL follows if it has not exited within the timeout.
+      gracefulShutdown: { signal: "SIGTERM" as const, timeout: 15_000 },
     };
 
 export default defineConfig({
   testDir: "./e2e",
   timeout: 120_000,
+  // On the local stack assertions wait up to 15 s, not Playwright's 5 s: after a link click the app router
+  // changes the URL only once the new page has rendered, and next dev builds pages on first use, which took
+  // over 5 s late in a full run, failing `toHaveURL` checks that pass on their own. With BASE_URL set (CI's
+  // preview, a production build with no such cost) it stays 5 s, so a page that got slower still fails
+  // there; a BASE_URL pointed at your own next dev server gets the same 5 s.
+  expect: { timeout: process.env.BASE_URL ? 5_000 : 15_000 },
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
