@@ -259,20 +259,25 @@ test.describe("time zone", () => {
       });
     });
     // The server renders the page in its own zone and the browser's is filled in after hydrating,
-    // so React must report no mismatch.
+    // so React must report no mismatch: in words under next dev, as a minified error code (418, 423,
+    // 425) in the production build the preview serves.
     const hydration: string[] = [];
+    const mismatch = (t: string) =>
+      /hydrat|react\.dev\/errors\/(418|423|425)|error #(418|423|425)/i.test(t);
     page.on("console", (m) => {
-      if (m.type() === "error" && /hydrat/i.test(m.text())) hydration.push(m.text());
+      if (m.type() === "error" && mismatch(m.text())) hydration.push(m.text());
     });
     page.on("pageerror", (e) => {
-      if (/hydrat/i.test(e.message)) hydration.push(e.message);
+      if (mismatch(e.message)) hydration.push(e.message);
     });
     await page.goto("/register");
     const zone = page.getByLabel("Time zone");
     await expect(zone).toHaveValue("America/New_York", { timeout: 30_000 });
     await expect(zone).toHaveAccessibleDescription("Your day starts at midnight here.");
-    // UTC is among the suggestions, though the browser's own list leaves it out.
-    await expect(page.locator("datalist option[value='UTC']")).toHaveCount(1);
+    // The field offers the suggestions, UTC among them though the browser's own list leaves it out.
+    await expect(zone).toHaveAttribute("list", "timezone-options");
+    await expect(page.locator("#timezone-options option[value='UTC']")).toHaveCount(1);
+    await expect(page.locator("#timezone-options option[value='America/New_York']")).toHaveCount(1);
     await page.getByLabel("Username").fill(acct.username);
     await page.getByLabel("Email").fill(acct.email);
     await page.getByLabel("Password").fill(acct.password);
@@ -281,12 +286,19 @@ test.describe("time zone", () => {
     await zone.fill("");
     await page.getByRole("button", { name: "Register" }).click();
     await expect(page.locator("#field-timezone-error")).toHaveText("Enter a time zone.");
+    const unknown =
+      "healthEat does not know this time zone. Use a name from the suggestions, like Europe/London.";
     await zone.fill("Mars/Olympus");
     await page.getByRole("button", { name: "Register" }).click();
-    await expect(page.locator("#field-timezone-error")).toHaveText(
-      "healthEat does not know this time zone. Pick one from the suggestions.",
-    );
+    await expect(page.locator("#field-timezone-error")).toHaveText(unknown);
     await expect(zone).toHaveAttribute("aria-invalid", "true");
+    // Intl takes abbreviations and offsets, and would save "EST" as America/Panama (no daylight
+    // saving): refused too.
+    for (const typed of ["EST", "+05:30"]) {
+      await zone.fill(typed);
+      await page.getByRole("button", { name: "Register" }).click();
+      await expect(page.locator("#field-timezone-error"), typed).toHaveText(unknown);
+    }
     expect(sent).toEqual([]);
 
     // The browser's zone, refused by the API: its suggestions would offer that zone again, so UTC
@@ -294,15 +306,18 @@ test.describe("time zone", () => {
     await zone.fill("America/New_York");
     await page.getByRole("button", { name: "Register" }).click();
     await expect(page.locator("#field-timezone-error")).toHaveText(
-      "healthEat does not know America/New_York. UTC is filled in instead: press Register to use it, and change it on your profile later.",
+      "healthEat does not know America/New_York. UTC is filled in instead: press Register to use it, or pick another zone.",
       { timeout: 30_000 },
     );
     await expect(zone).toHaveValue("UTC");
+    // Focus moves to the field, so a screen reader reads the new value and the message.
+    await expect(zone).toBeFocused();
     expect(sent).toEqual(["America/New_York"]);
     await expect(page.getByTestId("nav-username")).toHaveCount(0);
 
-    // Another zone goes through, and the account keeps it.
+    // Another zone goes through, and the account keeps it; the UTC message goes once it is replaced.
     await zone.fill("Europe/London");
+    await expect(page.locator("#field-timezone-error")).toHaveCount(0);
     await page.getByRole("button", { name: "Register" }).click();
     await expect(page.getByTestId("nav-username")).toHaveText(acct.username, { timeout: 30_000 });
     expect(sent).toEqual(["America/New_York", "Europe/London"]);

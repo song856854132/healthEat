@@ -138,7 +138,7 @@ export function mapApiError(
   const other: string[] = [];
   const put = (path: string, message: string) => {
     if (knownFields.includes(path)) fields[path] ??= message;
-    else other.push(path === "timezone" ? `Time zone: ${message}` : message);
+    else other.push(message);
   };
 
   switch (body.error) {

@@ -14,9 +14,24 @@ import type { Validate } from "../use-auth-form";
 
 const FIELDS = ["username", "email", "password", "timezone"] as const;
 
-/** Shown when this browser does not know the zone typed in. */
-const UNKNOWN_ZONE = "healthEat does not know this time zone. Pick one from the suggestions.";
+/** Shown when the zone typed in is not one of the zones on offer. */
+const UNKNOWN_ZONE =
+  "healthEat does not know this time zone. Use a name from the suggestions, like Europe/London.";
 const NO_ZONE = "Enter a time zone.";
+
+/**
+ * True when the zone typed in is one the visitor could pick: this browser's own, UTC, or one in its
+ * zone list. Intl also takes abbreviations and offsets ("EST", "+05:30") and turns some into another
+ * zone ("EST" into America/Panama, with no daylight saving), which would move the member's midnight
+ * for half the year without a word, so those are refused here.
+ */
+function offeredZone(typed: string, canonical: string): boolean {
+  if (typed.toLowerCase() !== canonical.toLowerCase()) return false;
+  const known = knownTimeZones();
+  if (!known.length) return true; // no list to check against: the shared schema's check stands
+  const name = canonical.toLowerCase();
+  return [browserTimeZone(), FALLBACK_TIME_ZONE, ...known].some((z) => z.toLowerCase() === name);
+}
 
 const validate: Validate = (data) => {
   const parsed = RegisterInput.safeParse({
@@ -25,7 +40,11 @@ const validate: Validate = (data) => {
     password: data.get("password"),
     timezone: String(data.get("timezone") ?? "").trim(),
   });
-  if (parsed.success) return { ok: true, body: parsed.data };
+  if (parsed.success) {
+    if (!offeredZone(String(data.get("timezone") ?? "").trim(), parsed.data.timezone))
+      return { ok: false, errors: { fields: { timezone: UNKNOWN_ZONE } } };
+    return { ok: true, body: parsed.data };
+  }
   const fields = firstPerField(
     parsed.error.flatten((i) => {
       if (i.path[0] === "timezone") return i.code === "too_small" ? NO_ZONE : UNKNOWN_ZONE;
@@ -62,15 +81,22 @@ export default function RegisterPage() {
   const apiError = errors.fields.timezone;
   const fromApi = apiError !== undefined && apiError !== UNKNOWN_ZONE && apiError !== NO_ZONE;
   useEffect(() => {
-    if (fromApi) setZone(FALLBACK_TIME_ZONE);
-  }, [fromApi, apiError]);
+    if (!fromApi) return;
+    // Only the zone that was sent is replaced: one typed while the request was out stays.
+    setZone((z) => (z.trim() === sent ? FALLBACK_TIME_ZONE : z));
+    // The field message is not an alert, so focus the field: its new value and the message are read.
+    document.getElementById("field-timezone")?.focus();
+  }, [fromApi, apiError, sent]);
+  // Once the visitor picks another zone, the API's refusal of the old one no longer applies.
   const zoneError = !apiError
     ? undefined
     : !fromApi
       ? apiError
-      : sent && sent !== FALLBACK_TIME_ZONE
-        ? `healthEat does not know ${sent}. UTC is filled in instead: press Register to use it, and change it on your profile later.`
-        : UNKNOWN_ZONE;
+      : zone === FALLBACK_TIME_ZONE && sent !== FALLBACK_TIME_ZONE
+        ? `healthEat does not know ${sent}. UTC is filled in instead: press Register to use it, or pick another zone.`
+        : zone.trim() === sent
+          ? `healthEat does not know ${sent}. Pick another zone from the suggestions.`
+          : undefined;
 
   return (
     <main>
