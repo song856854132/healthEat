@@ -185,7 +185,7 @@ function AllergenTable({ allergens }: { allergens: AllergenView[] }) {
               <td role="cell" data-label="Synonyms" className={styles.num}>
                 {a.synonyms.length}
               </td>
-              <td role="cell" data-label="Ingredient text">
+              <td role="cell" data-label="Ingredient text" className={styles.phrasesCell}>
                 {/* On the span, not the cell: the stacked label must not take its fade. */}
                 <span className={styles.phrases}>{preview(a.synonyms)}</span>
               </td>

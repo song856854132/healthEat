@@ -11,7 +11,8 @@
  * some browsers; the column headers stay in the page, and the drawn labels get empty alt text
  * (content: ... / "") so a screen reader does not hear each name twice.
  */
-@media (max-width: 599.98px) {
+/* 600px and under: the same phone width as the 44px targets and main's phone padding in globals.css. */
+@media (max-width: 600px) {
   .stack.stack thead {
     position: absolute;
     width: 1px;
@@ -37,6 +38,8 @@
     border: 0;
     text-align: left;
     white-space: normal;
+    /* A 24-character username or a long email has no break point; it wraps rather than scroll. */
+    overflow-wrap: anywhere;
   }
   .stack.stack tbody th::before,
   .stack.stack td::before {

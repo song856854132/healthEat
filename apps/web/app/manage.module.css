@@ -1,5 +1,5 @@
 /* Curator and Admin pages and Homes (T21). Colours come from the tokens in globals.css (--ink, --paper,
-   --line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
+   --line, --control-line, --danger). Tables scroll inside their wrapper, so the page itself never scrolls sideways. */
 
 /* The pages' width is the global .wide-page (globals.css), which also widens the header and footer. */
 /* The root of each view; it scopes the element selectors below (CSS modules need a class). */
@@ -79,13 +79,15 @@
 .table button {
   margin: 0;
 }
-/* On a span inside the cell (the stacked label must not take its fade); inline-block so the
-   min-width still holds the column open on a wide screen. */
+/* On a span inside the cell (the stacked label must not take its fade). */
 .phrases {
-  display: inline-block;
   font-size: 0.85rem;
   opacity: 0.85;
   overflow-wrap: anywhere;
+}
+/* On the cell, not the inline .phrases span (min-width does not apply to inline boxes): the column
+   keeps 160px on a wide screen, and the table scrolls in its wrapper instead of breaking every word. */
+.phrasesCell {
   min-width: 160px;
 }
 
@@ -159,7 +161,7 @@
   font: inherit;
   font-weight: 400;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
@@ -295,7 +297,7 @@
 .mapForm select {
   font: inherit;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper);
   color: inherit;
@@ -305,4 +307,14 @@
 /* A row's refusal sits under its actions, spaced like its outcome. */
 .queueItem :global(.field-error) {
   margin-top: 8px;
+}
+
+/* Phone widths (T34): tab and pager links are 44px targets. */
+@media (max-width: 600px) {
+  .tabs a,
+  .pager a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

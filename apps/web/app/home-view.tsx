@@ -75,13 +75,16 @@ export function HomeView({ children }: { children?: ReactNode }) {
 
 // ---- anonymous Home ------------------------------------------------------------------------------
 
-function WayIn() {
+// The top one is the screen's one filled button; the one in "Start your own week" is outlined. Search
+// is public, so a visitor is offered it too.
+function WayIn({ primary = false }: { primary?: boolean }) {
   return (
     <div className={styles.actions}>
-      <Link href="/register" className="button-link primary">
+      <Link href="/register" className={primary ? "button-link primary" : "button-link"}>
         Register
       </Link>
       <Link href="/login">Log in</Link>
+      {primary ? <Link href="/search">Search foods</Link> : null}
     </div>
   );
 }
@@ -102,7 +105,7 @@ function PublicHome({ signedIn }: { signedIn: boolean }) {
           </Link>
         </div>
       ) : (
-        <WayIn />
+        <WayIn primary />
       )}
 
       <section aria-labelledby="example-heading" data-testid="example-week">
@@ -243,7 +246,7 @@ function AlertStrip({ alerts }: { alerts: SummaryResponse["alerts"] }) {
   if (alerts.length === 0) return null;
   return (
     <div className={styles.alert} role="alert" data-testid="alert-strip">
-      <p className={styles.alertTitle}>Allergy alert</p>
+      <p className={styles.alertTitle}>Avoid list alert</p>
       {alerts.map((a) => (
         <p key={`${a.key}-${a.fdcId}`}>
           {a.displayName} detected today in{" "}
@@ -285,8 +288,8 @@ function MemberWeek({ data }: { data: SummaryResponse }) {
           </span>
         </div>
         <p className="hint" data-testid="target-basis">
-          Each bar is the week’s average against your daily target; the dots show the days you
-          logged.{" "}
+          Each bar is the average of the days you logged against your daily target; the dots show
+          those days.{" "}
           {data.targetBasis === "personal" ? (
             "Targets for your sex and age band."
           ) : (
@@ -366,10 +369,16 @@ function CalorieMeter({ meter, loggedToday }: { meter: Meter; loggedToday: boole
 // Moderate up to it, Heavy past it (the API's overThreshold). The bar spans 0 to 1.5x the threshold,
 // so the zone edges sit at its thirds.
 const ZONES = ["Light", "Moderate", "Heavy"] as const;
+/** The bar spans 0 to this many times the threshold. */
+const EXPOSURE_SPAN = 1.5;
+/** Light ends at this share of the threshold. */
+const LIGHT_SHARE = 0.5;
+/** Where the zone edges sit on the bar, as a share of its width. */
+const ZONE_EDGES = [LIGHT_SHARE / EXPOSURE_SPAN, 1 / EXPOSURE_SPAN];
 
 function zoneOf(row: SummaryResponse["exposure"][number], threshold: number): 0 | 1 | 2 {
   if (row.overThreshold) return 2;
-  return row.hits * 2 <= threshold ? 0 : 1;
+  return row.hits <= threshold * LIGHT_SHARE ? 0 : 1;
 }
 
 function Exposure({ rows }: { rows: SummaryResponse["exposure"] }) {
@@ -420,11 +429,16 @@ function Exposure({ rows }: { rows: SummaryResponse["exposure"] }) {
                   {r.hits > 0 ? (
                     <span
                       className={styles.meterFill}
-                      style={{ width: `${Math.min(r.hits / (t * 1.5), 1) * 100}%` }}
+                      style={{ width: `${Math.min(r.hits / (t * EXPOSURE_SPAN), 1) * 100}%` }}
                     />
                   ) : null}
-                  <span className={styles.meterDiv} style={{ left: "33.333%" }} />
-                  <span className={styles.meterDiv} style={{ left: "66.667%" }} />
+                  {ZONE_EDGES.map((edge) => (
+                    <span
+                      key={edge}
+                      className={styles.meterDiv}
+                      style={{ left: `${edge * 100}%` }}
+                    />
+                  ))}
                 </div>
                 <div className={styles.meterLabels} aria-hidden="true">
                   {ZONES.map((z, i) =>
@@ -477,8 +491,7 @@ function CloseTheGap({ bands }: { bands: readonly NutrientBand[] }) {
           ) : null}
           <p data-testid="gap-lead">
             {band.name} was low this week, at {Math.round((band.coverage ?? 0) * 100)}% of your
-            target. These foods add the most {lowerFirst(band.name)} per calorie and contain nothing
-            you avoid.
+            target.
           </p>
           <GapFoods key={band.key} nutrientId={nutrientIdFor(band.key)!} />
         </>
@@ -506,18 +519,25 @@ function GapFoods({ nutrientId }: { nutrientId: number }) {
   const { nutrient, foods } = gap.data;
   if (foods.length === 0)
     return <p className="hint">No suggestions for this nutrient right now.</p>;
+  // Matched against the allergen dictionary, which can miss: an exclusion, not a promise.
   return (
-    <ul className={styles.rows} data-testid="gap-foods">
-      {foods.map((f) => (
-        <li key={f.fdcId}>
-          <Link href={`/food/${f.fdcId}`}>{f.description}</Link>
-          <span className="hint">
-            {formatAmount(f.portionGrams)} g, about {formatAmount(f.amountPerPortion)}{" "}
-            {nutrient.unit} {lowerFirst(nutrient.name)}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <p data-testid="gap-foods-lead">
+        These foods add the most {lowerFirst(nutrient.name)} per calorie, leaving out any matched to
+        an allergen you avoid.
+      </p>
+      <ul className={styles.rows} data-testid="gap-foods">
+        {foods.map((f) => (
+          <li key={f.fdcId}>
+            <Link href={`/food/${f.fdcId}`}>{f.description}</Link>
+            <span className="hint">
+              {formatAmount(f.portionGrams)} g, about {formatAmount(f.amountPerPortion)}{" "}
+              {nutrient.unit} {lowerFirst(nutrient.name)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

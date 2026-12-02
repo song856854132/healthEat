@@ -5,7 +5,10 @@ import { expect, test } from "@playwright/test";
 
 test("home renders and health comes back through the proxy", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Eat well across the week");
+  // Home's h1 follows the session check, so allow the API's cold start.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Eat well across the week", {
+    timeout: 30_000,
+  });
   const health = page.getByTestId("health");
   await expect(health).toContainText('"ok": true', { timeout: 30_000 });
   await expect(health).toContainText("healtheat-api");

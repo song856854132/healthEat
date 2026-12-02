@@ -162,7 +162,7 @@ function Results({
                     <Link href={userHref(u.username)}>{u.username}</Link>
                     {u.username === self ? <span className={styles.muted}> (you)</span> : null}
                   </th>
-                  <td role="cell" data-label="Email">
+                  <td role="cell" data-label="Email" className={styles.phrasesCell}>
                     {/* On the span, not the cell: the stacked label must not take its fade. */}
                     <span className={styles.phrases}>{u.email}</span>
                   </td>
