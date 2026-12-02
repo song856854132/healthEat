@@ -35,7 +35,7 @@ type AuthState = {
    * The signed-in account itself changed (its email), not who is signed in: show it, without cutting
    * short a /me check another form is waiting on. Ignored unless it is the account shown.
    */
-  updateAccount: (me: MeResponse) => void;
+  showAccount: (me: MeResponse) => void;
   /** The server ended the session another way (the account was deleted): show signed out. */
   clear: () => void;
   /** Ends the server session; `me` is cleared only when the server confirms. */
@@ -117,9 +117,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(() => apply(null), [apply]);
   // Not through apply(): the session is the same, so a check in flight (a Save's confirmSession) is
   // still valid and must not be aborted or made stale.
-  const updateAccount = useCallback((next: MeResponse) => {
+  // Only the email: the rest of the snapshot (active role, roles) may have moved on while the write
+  // was out, and its answer was built from the account as it was when the request started.
+  const showAccount = useCallback((next: MeResponse) => {
     setMeState((current) =>
-      current && current.user.username === next.user.username ? next : current,
+      current && current.user.username === next.user.username
+        ? { ...current, user: { ...current.user, email: next.user.email } }
+        : current,
     );
   }, []);
 
@@ -130,8 +134,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [apply]);
 
   const value = useMemo(
-    () => ({ me, checkFailed, recheck, setMe, updateAccount, clear, logout }),
-    [me, checkFailed, recheck, setMe, updateAccount, clear, logout],
+    () => ({ me, checkFailed, recheck, setMe, showAccount, clear, logout }),
+    [me, checkFailed, recheck, setMe, showAccount, clear, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

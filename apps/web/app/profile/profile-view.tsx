@@ -17,7 +17,7 @@ import {
 import { firstPerField } from "../lib/form";
 import { ROLE_LABELS, orderedRoles } from "../lib/roles";
 import { AdminProfileSection, CuratorProfileSection } from "./role-profiles";
-import { confirmSession } from "./session";
+import { SWITCHED, confirmSession } from "./session";
 import { AllergenSettingsSection } from "./allergen-settings";
 import { BodySection } from "./body-section";
 import styles from "./profile.module.css";
@@ -117,22 +117,27 @@ function AccountSection({ me }: { me: MeResponse }) {
 /**
  * The account's email (v2 UI design, artboard "9. Profile": the Account form; PUT /api/users/me,
  * T27). The username is never sent: it cannot change. The answer is the whole account, shown in
- * place (`updateAccount`, not `setMe`: the session is the same, so another section's check stays).
+ * place (`showAccount`, not `setMe`: the session is the same, so another section's check stays).
  */
+const EMAIL_INVALID = "Enter an email address, like name@example.com.";
+
 function EmailForm({ username, email: initial }: { username: string; email: string }) {
   const [email, setEmail] = useState(initial);
   // The session's email this field started from: when a session check brings a newer one (changed in
   // another tab), an unedited field follows it, so a later Save never writes the old address back.
   const [base, setBase] = useState(initial);
+  const [saved, setSaved] = useState(false);
   if (initial !== base) {
     setBase(initial);
-    if (email === base) setEmail(initial);
+    if (email === base) {
+      setEmail(initial);
+      setSaved(false); // what shows is no longer what was saved
+    }
   }
   const [errors, setErrors] = useState<{ form?: string; email?: string }>({});
-  const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const { recheck, updateAccount: showAccount } = useAuth();
+  const { recheck, showAccount } = useAuth();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -140,7 +145,7 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
     setSaved(false);
     const parsed = AccountUpdateInput.safeParse({ email });
     if (!parsed.success) {
-      setErrors({ email: "Enter an email address, like name@example.com." });
+      setErrors({ email: EMAIL_INVALID });
       return;
     }
     busy.current = true;
@@ -153,15 +158,23 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
         return;
       }
       const result = await updateAccount(parsed.data);
-      if (result.ok) {
+      if (result.ok && result.data.user.username !== username) {
+        // Another tab signed in as someone else between the check and the write: the answer names
+        // that account. Say so rather than "Saved.", and let the page catch up with the session.
+        setErrors({ form: SWITCHED });
+        void recheck();
+      } else if (result.ok) {
         showAccount(result.data);
         setEmail(result.data.user.email);
         setSaved(true);
+        // A session check that started before the write would answer with the old email and put it
+        // back; a new one supersedes it (an older caller gets this answer too).
+        void recheck();
       } else if (result.failure.error === "conflict") {
         setErrors({ email: result.failure.message });
       } else if (result.failure.error === "validation_error") {
         // The only field there is: say so on it.
-        setErrors({ email: "Enter an email address, like name@example.com." });
+        setErrors({ email: EMAIL_INVALID });
       } else {
         setErrors({ form: result.failure.message });
       }
@@ -191,6 +204,8 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
           }}
           hint="Not shown on your public profile."
           error={errors.email}
+          // Focus stays on the (disabled, then enabled) button: announce the error as it appears.
+          alert
         />
         <div className={styles.actions}>
           <button type="submit" disabled={pending} aria-busy={pending || undefined}>
@@ -394,7 +409,7 @@ function SharingForm({
  * field says so (v2 UI design, change list: "Type hungju exactly to delete the account."); then
  * DELETE /api/users/me runs the T5 cascade and ends the session. The button stays enabled, so a
  * keyboard or screen reader user learns why nothing happened instead of meeting a dead control: the
- * message is announced as it appears, and focus goes to the field.
+ * focus goes to the field, which reads the message out (no alert, so it is not said twice).
  */
 function DeleteSection({ username, onDeleted }: { username: string; onDeleted: () => void }) {
   const [open, setOpen] = useState(false);
@@ -403,8 +418,9 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  // Exactly as the message asks: no case folding or trimming.
-  const confirmed = typed === username;
+  // As the message asks, with no case folding. Trailing spaces are dropped: a phone keyboard adds one
+  // after a suggestion, and a username has none.
+  const confirmed = typed.trim() === username;
   const { recheck } = useAuth();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -448,6 +464,7 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
           ) : null}
           <Field
             name="confirm-username"
+            autoCorrect="off"
             label={`Type your username (${username}) to confirm`}
             autoComplete="off"
             autoCapitalize="none"
@@ -458,7 +475,6 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
               setMismatch(false);
             }}
             error={mismatch ? `Type ${username} exactly to delete the account.` : undefined}
-            alert
           />
           <div className={styles.actions}>
             <button

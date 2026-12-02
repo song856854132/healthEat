@@ -113,12 +113,38 @@ test("the email is edited from the Account form, and every Save is a bordered bu
     "Another account already uses that email.",
     { timeout: 30_000 },
   );
+  // Focus is not on the field, so the error is announced as it appears.
+  await expect(page.locator("#field-email-error")).toHaveAttribute("role", "alert");
 
   // Four independent forms, none of them with a filled Save.
   await expect(page.getByTestId("body-form")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("allergen-settings-form")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: /^Save/ })).toHaveCount(4);
   await expect(page.locator("main button.primary")).toHaveCount(0);
+});
+
+// Another tab signed in as someone else between the session check and the write: the PUT's answer
+// names that account, so the form says so instead of "Saved." (and the page catches up).
+test("Save email says so when the answer is for another account", async ({ page }) => {
+  const account = await signUp(page, "pw");
+  await page.goto("/profile");
+  const form = page.getByTestId("email-form");
+  const email = form.getByLabel("Email", { exact: true });
+  await expect(email).toHaveValue(account.email, { timeout: 30_000 });
+  await page.route("**/api/users/me", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    const real = await route.fetch();
+    const body = (await real.json()) as { user: { username: string } };
+    body.user.username = "someone_else";
+    return route.fulfill({ response: real, json: body });
+  });
+  await email.fill(`w_${account.email}`);
+  await form.getByRole("button", { name: "Save email" }).click();
+  await expect(form.getByRole("alert")).toContainText(
+    "You are no longer signed in as this account here",
+    { timeout: 30_000 },
+  );
+  await expect(form.getByRole("status")).toHaveCount(0);
 });
 
 test("Delete never removes an account another tab signed in to meanwhile", async ({ page }) => {
@@ -193,15 +219,19 @@ test("Delete account asks for the username, deletes, and the account cannot log 
   await expect(page.locator("#field-confirm-username-error")).toHaveText(
     `Type ${account.username} exactly to delete the account.`,
   );
+  // Focus moves to the field, which reads the message out (so it is not also an alert).
   await expect(typed).toBeFocused();
   await expect(typed).toHaveAttribute("aria-invalid", "true");
-  await expect(page.locator("#field-confirm-username-error")).toHaveAttribute("role", "alert");
+  await expect(typed).toHaveAccessibleDescription(
+    `Type ${account.username} exactly to delete the account.`,
+  );
   // "Exactly" means it: the name in capitals is refused too.
   await typed.fill(account.username.toUpperCase());
   await confirm.click();
   await expect(page.locator("#field-confirm-username-error")).toBeVisible();
   expect(deletes).toBe(0);
-  await typed.fill(account.username);
+  // A phone keyboard's trailing space after a suggestion is not a mismatch.
+  await typed.fill(`${account.username} `);
   await expect(page.locator("#field-confirm-username-error")).toHaveCount(0);
   await confirm.click();
 
