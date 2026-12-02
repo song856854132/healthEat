@@ -17,9 +17,10 @@
 .page li {
   overflow-wrap: anywhere;
 }
-/* Reading width (v2 UI design, change list; T39): running text stops at about 65 characters a line
-   inside the 720px column. The cookie table, the bordered citation box and the related-links rule at
-   the foot keep the column's full width. */
+/* Reading width (v2 UI design, change list; T39): running text stops at 65ch inside the 720px column
+   (1ch is a "0", wider than most letters, so about 75 to 80 characters a line in the system font).
+   The cookie table, the bordered citation box and the related-links rule at the foot keep the
+   column's full width. */
 .page > p:not(.citation):not(.related),
 .page > ul,
 .page > ol {

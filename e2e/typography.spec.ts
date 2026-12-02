@@ -69,15 +69,24 @@ test("headings follow the scale on a page that does not size its own", async ({ 
 });
 
 test("an h3 is the body size and keeps the browser's bold", async ({ page }) => {
-  // Home's feed sizes its h3s but leaves their weight to the global rule.
-  await page.goto("/");
-  const h3 = page.getByRole("heading", { level: 3, name: "Most-logged foods" });
-  await expect(h3).toBeVisible({ timeout: 30_000 });
-  const style = await h3.evaluate((el) => ({
-    size: parseFloat(getComputedStyle(el).fontSize),
-    root: parseFloat(getComputedStyle(document.documentElement).fontSize),
-    weight: getComputedStyle(el).fontWeight,
-  }));
-  expect(style.size / style.root).toBe(1);
-  expect(style.weight).toBe("700");
+  // Every h3 the app renders today sits in a page module that sizes it (Home's feed, About), so the
+  // global rule is measured on a probe h3 in a page with no module heading styles.
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { level: 1, name: "Log in" })).toBeVisible({
+    timeout: 30_000,
+  });
+  const style = await page.evaluate(() => {
+    const h3 = document.createElement("h3");
+    h3.textContent = "probe";
+    document.querySelector("main")!.append(h3);
+    const out = {
+      size:
+        parseFloat(getComputedStyle(h3).fontSize) /
+        parseFloat(getComputedStyle(document.documentElement).fontSize),
+      weight: getComputedStyle(h3).fontWeight,
+    };
+    h3.remove();
+    return out;
+  });
+  expect(style).toEqual({ size: 1, weight: "700" });
 });
