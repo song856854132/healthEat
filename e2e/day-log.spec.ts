@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 // From source, not "@healtheat/shared": the preview's Playwright job does not build dist/.
 import {
-  FoodDetails,
+  FoodDetailsResponse,
   FoodSearchResponse,
   LogEntryCreated,
   LogEntryView,
@@ -163,9 +163,11 @@ test("a past day lists its entries by meal, with day navigation", async ({ page 
     "href",
     "/food/2001",
   );
-  // A food with no cached name, from a photo: its id, and the confidence (display only).
+  // A food with no cached name, from a photo: its id, and the confidence (display only) in the photo
+  // panel's words: 0.8 is "likely".
   const photo = breakfast.getByTestId("log-entry").filter({ hasText: "Food 3003" });
-  await expect(photo).toContainText("120.5 g · Photo estimate, 80% confidence");
+  await expect(photo.getByTestId("entry-grams")).toHaveText("120.5 g");
+  await expect(photo.getByTestId("entry-photo")).toHaveText("Photo estimate, likely");
   await expect(page.getByTestId("meal-dinner")).toContainText("Mock salmon");
   await expect(page.getByText("Not this day")).toHaveCount(0);
 
@@ -326,10 +328,11 @@ test("Add food on a past day carries the date through search to Details", async 
   );
   await page.route("**/api/foods/2001", (route) =>
     route.fulfill({
-      json: FoodDetails.parse({
+      json: FoodDetailsResponse.parse({
         ...food,
         servingSizes: [{ label: "1 medium (118 g)", grams: 118 }],
         allergens: [],
+        localStats: { logCount7d: 0, memberCount7d: 0, publicLoggers: [], myGrams7d: 0 },
         cached: false,
         fetchedAt: "2026-11-10T12:00:00.000Z",
       }),
@@ -356,7 +359,15 @@ test("Add food on a past day carries the date through search to Details", async 
   await page.goto(`/log/${day}`);
   await page.getByTestId("day-add-food").click();
   await expect(page).toHaveURL(new RegExp(`/search\\?date=${day}$`));
-  await expect(page.getByTestId("search-log-date")).toContainText("Adding to");
+  await expect(page.getByTestId("search-log-date")).toContainText(
+    `Logging to ${new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+      timeZone: "UTC",
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    })}.`,
+  );
 
   await page.getByRole("searchbox", { name: "Food" }).fill("banana");
   await page.getByRole("button", { name: "Search" }).click();

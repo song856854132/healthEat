@@ -1,7 +1,7 @@
 import {
   FOOD_DATA_TYPES,
   FOOD_SEARCH_MAX_PAGE,
-  FoodDetails,
+  FoodDetailsResponse,
   FoodSearchResponse,
   LogEntryCreated,
 } from "@healtheat/shared";
@@ -11,7 +11,7 @@ import { apiFetch } from "./api";
 
 // Browser-side calls to the food and log routes (apps/api/README.md, REST table). Same-origin only:
 // the Next.js rewrite proxies /api/* to Express, so there is no API URL in the client and the
-// session cookie rides along for the log call.
+// session cookie rides along for the log call and the food details' signed-in stats.
 
 /**
  * Search criteria as the URL carries them (design doc: "State lives in the URL"). `date` is the day a
@@ -132,9 +132,12 @@ export function searchFoods(
   return getJson(`/api/foods/search?${sp.toString()}`, FoodSearchResponse, { signal });
 }
 
-/** GET /api/foods/:fdcId. Rejects only when `signal` aborted it. */
-export function getFood(fdcId: number, signal?: AbortSignal): Promise<Result<FoodDetails>> {
-  return getJson(`/api/foods/${fdcId}`, FoodDetails, { signal });
+/**
+ * GET /api/foods/:fdcId: the food plus its `localStats` (T28; the signed-in parts need the session
+ * cookie, which rides along). Rejects only when `signal` aborted it.
+ */
+export function getFood(fdcId: number, signal?: AbortSignal): Promise<Result<FoodDetailsResponse>> {
+  return getJson(`/api/foods/${fdcId}`, FoodDetailsResponse, { signal });
 }
 
 /** POST /api/users/me/logs (member). A 401 means signed out: the page asks the user to log in. */

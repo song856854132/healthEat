@@ -25,9 +25,10 @@ export default async function SearchPage({ searchParams }: Props) {
     <main className={styles.wide}>
       <h1>Search foods</h1>
       {criteria.date ? (
-        // Came from a day log's "Add food": "Log this" on Details goes to that day.
+        // Came from a day log's "Add food": "Log this" on Details goes to that day (v2 UI design,
+        // artboard "3. Search": "Logging to Tuesday, November 25, 2026.").
         <p className={styles.logDateNote} data-testid="search-log-date">
-          Adding to <strong>{formatLogDate(criteria.date)}</strong>.{" "}
+          Logging to <strong>{formatLogDate(criteria.date)}</strong>.{" "}
           <Link href={`/log/${criteria.date}`}>Back to the day log</Link>
         </p>
       ) : null}
