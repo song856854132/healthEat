@@ -165,7 +165,12 @@ export default function PrivacyPage() {
           </tbody>
         </table>
       </div>
-      <p>Both cookies are first-party and needed for the site to work; the site sets no others.</p>
+      <p>
+        Both cookies are first-party and needed for the site to work, and no page sets any other.
+        The API also keeps a developer test address that no page uses, <code>/api/spike/login</code>
+        ; calling it sets a <code>he_spike</code> cookie that holds a fixed test name, nothing about
+        you, and expires after an hour.
+      </p>
 
       <h2 id="delete">Deleting your account</h2>
       <p>

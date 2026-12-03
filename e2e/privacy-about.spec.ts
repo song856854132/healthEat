@@ -91,6 +91,23 @@ test("every cookie the site sets is listed on the privacy page", async ({ page, 
   }
 });
 
+// T46 took the proxy test panel off Home, but the API's spike test route stays (lane A) and still sets
+// a cookie when called directly, so the policy must keep naming it.
+test("a cookie the API sets without any page, from its test route, is named on the privacy page", async ({
+  page,
+  context,
+}) => {
+  const res = await page.request.post("/api/spike/login", { data: { name: "privacy-check" } });
+  expect(res.status(), await res.text()).toBe(200);
+  const names = (await context.cookies()).map((c) => c.name);
+  expect(names.length).toBeGreaterThan(0);
+  await page.goto("/privacy");
+  const text = (await page.getByRole("main").textContent()) ?? "";
+  for (const name of names) {
+    expect(text, `cookie ${name} can be set but the policy never names it`).toContain(name);
+  }
+});
+
 test("the about page credits its data sources", async ({ page }) => {
   const res = await page.goto("/about");
   expect(res?.status()).toBe(200);
