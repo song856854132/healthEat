@@ -50,6 +50,18 @@
 **Priority:** P1
 **Depends on:** nothing
 
+### Spike routes: turn off /api/spike/* in production
+
+**What:** Mount the T1 proxy-spike router (`/api/spike/login`, `/whoami`, `/logout`, `/slow`) only outside production (for example, skip it when `VERCEL_ENV` is `production`), so previews and the local stack keep it for the e2e proxy checks.
+
+**Why:** T46 took the spike's test panel off Home, so no page uses these routes any more, yet they stay public on the live API with no session, database guard or rate limit: `GET /api/spike/slow?seconds=240` holds a function for up to 240 s per call, and `/login` sets a cookie with any text sent to it. Deferred from plan: `docs/designs/healtheat-nutrient-coach.md` (T46, "Not in this task"); owner approved this entry on 2026-12-02.
+
+**Context:** The router is mounted in `apps/api/src/app.ts` ahead of the session middleware. `e2e/spike.spec.ts` and the privacy test in `e2e/privacy-about.spec.ts` call these routes, and the privacy policy (`apps/web/app/privacy/page.tsx`) describes the `he_spike` cookie; when production drops the routes, scope or drop that sentence in the same change. CI runs Playwright only against previews.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** T46 merged (lane A)
+
 ### Unmatched queue: retire tokens a later dictionary edit makes matchable
 
 **What:** When a Curator edit (not a queue "map") adds a synonym that now matches a pending unmatched-ingredient token, mark the token mapped or hide it from the queue.
