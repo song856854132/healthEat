@@ -11,8 +11,8 @@ export const metadata: Metadata = {
 // Bump when the text changes in substance. The policy describes the app as built: each statement
 // matches the code it names (apps/api models, lib/session.ts, routes/auth.ts, services/account.ts),
 // and e2e/privacy-about.spec.ts checks that every cookie the site sets is listed here.
-const UPDATED = "November 20, 2026";
-const UPDATED_ISO = "2026-11-20";
+const UPDATED = "December 2, 2026";
+const UPDATED_ISO = "2026-12-02";
 
 /**
  * /privacy (design doc, Pages table; "Privacy policy on first visit" and "Privacy policy must
@@ -165,12 +165,7 @@ export default function PrivacyPage() {
           </tbody>
         </table>
       </div>
-      <p>
-        Both cookies are first-party and needed for the site to work. The only other cookie is{" "}
-        <code>he_spike</code>, set only if you press &quot;Set cookie&quot; in the connection check
-        on the Home page; it holds a fixed test name, nothing about you, and expires after an hour
-        or when you press &quot;Clear cookie&quot;.
-      </p>
+      <p>Both cookies are first-party and needed for the site to work; the site sets no others.</p>
 
       <h2 id="delete">Deleting your account</h2>
       <p>
