@@ -29,9 +29,9 @@ export default function PrivacyPage() {
       <p className={styles.summary}>
         <strong>In short:</strong> {APP_NAME} stores what you log so it can show your week. No other
         account can read your logs. Meal photos are analysed by Anthropic and not stored by{" "}
-        {APP_NAME}. Food searches go to USDA FoodData Central. There are two cookies, both needed to
-        run the site, and no analytics or advertising. You can delete your account and everything in
-        it.
+        {APP_NAME}. Food searches go to USDA FoodData Central. Pages set two cookies, both needed to
+        run the site, and there is no analytics or advertising. You can delete your account and
+        everything in it.
       </p>
 
       <p>
@@ -167,9 +167,9 @@ export default function PrivacyPage() {
       </div>
       <p>
         Both cookies are first-party and needed for the site to work, and no page sets any other.
-        The API also keeps a developer test address that no page uses, <code>/api/spike/login</code>
-        ; calling it sets a <code>he_spike</code> cookie that holds a fixed test name, nothing about
-        you, and expires after an hour.
+        The API also keeps a developer test address that no page uses; calling it sets a{" "}
+        <code>he_spike</code> cookie that holds only the test name sent to it (&quot;spike&quot; if
+        none) and expires after an hour.
       </p>
 
       <h2 id="delete">Deleting your account</h2>
