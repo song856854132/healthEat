@@ -50,9 +50,9 @@
 **Priority:** P1
 **Depends on:** nothing
 
-### Spike routes: turn off /api/spike/* in production
+### Spike routes: turn off /api/spike/* in production, and give the spike cookie its own key
 
-**What:** Mount the T1 proxy-spike router (`/api/spike/login`, `/whoami`, `/logout`, `/slow`) only outside production (for example, skip it when `VERCEL_ENV` is `production`), so previews and the local stack keep it for the e2e proxy checks.
+**What:** Mount the T1 proxy-spike router (`/api/spike/login`, `/whoami`, `/logout`, `/slow`) only outside production (for example, skip it when `VERCEL_ENV` is `production`), so previews and the local stack keep it for the e2e proxy checks. Separately, in every environment, sign the `he_spike` cookie with its own key (or drop `signed`): today it shares the session secret, and staging and previews share one secret too, so the production-only unmount does not cover this part.
 
 **Why:** T46 took the spike's test panel off Home, so no page uses these routes any more, yet they stay public on the live API with no session, database guard or rate limit: `GET /api/spike/slow?seconds=240` holds a function for up to 240 s per call, and `/login` sets a cookie with any text sent to it. Deferred from plan: `docs/designs/healtheat-nutrient-coach.md` (T46, "Not in this task"); owner approved this entry on 2026-12-02.
 
