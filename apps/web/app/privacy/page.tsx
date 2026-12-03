@@ -168,8 +168,8 @@ export default function PrivacyPage() {
       <p>
         Both cookies are first-party and needed for the site to work, and no page sets any other.
         The API also keeps a developer test address that no page uses; calling it sets a{" "}
-        <code>he_spike</code> cookie that holds only the test name sent to it (&quot;spike&quot; if
-        none) and expires after an hour.
+        <code>he_spike</code> cookie that holds the test name sent to it (&quot;spike&quot; if
+        none), signed by the server, and expires after an hour.
       </p>
 
       <h2 id="delete">Deleting your account</h2>
