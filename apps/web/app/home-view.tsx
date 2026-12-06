@@ -38,7 +38,7 @@ import styles from "./home.module.css";
 // table, Home row). The active role only picks the view: every account is a member (D18), so switching
 // the view to Member in the nav shows Member Home.
 
-export function HomeView({ children }: { children?: ReactNode }) {
+export function HomeView() {
   const { me, checkFailed } = useAuth();
   let view: ReactNode;
   let wide = false;
@@ -67,12 +67,7 @@ export function HomeView({ children }: { children?: ReactNode }) {
       view = <PublicHome signedIn={!!me} />;
     }
   }
-  return (
-    <main className={wide ? `${styles.main} wide-page` : styles.main}>
-      {view}
-      {children}
-    </main>
-  );
+  return <main className={wide ? `${styles.main} wide-page` : styles.main}>{view}</main>;
 }
 
 // ---- anonymous Home ------------------------------------------------------------------------------
