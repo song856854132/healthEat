@@ -139,6 +139,25 @@ test("an unknown name says so with a way home, and a malformed name is a 404", a
   expect(res?.status()).toBe(404);
 });
 
+test("another spelling of a username goes to that profile's one address", async ({ page }) => {
+  await page.route("**/api/users/mock_curator", (route) =>
+    route.fulfill({
+      json: PublicProfileView.parse({
+        username: "mock_curator",
+        roles: ["member"],
+        memberSince: "2026-11-01T12:00:00.000Z",
+        curator: null,
+        phone: null,
+        self: false,
+        private: null,
+      }),
+    }),
+  );
+  await page.goto("/profile/Mock_Curator");
+  await expect(page).toHaveURL(/\/profile\/mock_curator$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("mock_curator");
+});
+
 test("the owner sees their public profile as others do, with a way back to edit it", async ({
   page,
 }) => {
@@ -146,8 +165,11 @@ test("the owner sees their public profile as others do, with a way back to edit 
   const reg = await page.request.post("/api/auth/register", { data: account });
   expect(reg.status(), await reg.text()).toBe(201);
 
-  // The own profile links to the public view.
+  // The own profile links to the public view, and says what it shows.
   await page.goto("/profile");
+  await expect(page.getByText("your phone only if you choose to show it")).toBeVisible({
+    timeout: 30_000,
+  });
   const link = page.getByRole("link", { name: "See your public profile" });
   await expect(link).toHaveAttribute("href", `/profile/${account.username}`, { timeout: 30_000 });
   await link.click();

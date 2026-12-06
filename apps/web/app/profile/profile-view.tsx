@@ -115,8 +115,8 @@ function AccountSection({ me }: { me: MeResponse }) {
       </dl>
       <p className="hint">
         Your username cannot be changed. Others see your public profile: your username, roles and
-        join date, plus your phone or Curator details only if you share them.{" "}
-        <Link href={profileHref(me.user.username)}>See your public profile</Link>
+        join date, your phone only if you choose to show it, and your Curator details if you are a
+        Curator. <Link href={profileHref(me.user.username)}>See your public profile</Link>
       </p>
       <EmailForm key={me.user.username} username={me.user.username} email={me.user.email} />
     </section>
