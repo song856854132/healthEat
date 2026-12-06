@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
   },
+  // T47: Details moved from /food/[fdcId] to /details/[fdcId] (the course rubric's URL). Old links and
+  // bookmarks get a permanent redirect; Next keeps the query (?date=) and the browser keeps #log.
+  async redirects() {
+    return [{ source: "/food/:fdcId", destination: "/details/:fdcId", permanent: true }];
+  },
 };
 
 export default nextConfig;

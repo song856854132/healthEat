@@ -7,6 +7,7 @@ import {
   CuratorProfileView,
   MeResponse,
   MemberProfileView,
+  LogListResponse,
   UserAllergensResponse,
 } from "../packages/shared/src/index";
 import type { Role } from "../packages/shared/src/index";
@@ -71,6 +72,12 @@ export async function mockSession(
   );
   await page.route("**/api/users/me/allergens", (route) =>
     route.fulfill({ json: UserAllergensResponse.parse({ allergens: [] }) }),
+  );
+  // /profile lists the account's recent logs (T47); a mocked session has none.
+  await page.route("**/api/users/me/logs*", (route) =>
+    route.fulfill({
+      json: LogListResponse.parse({ from: "2026-11-01", to: "2026-11-30", entries: [] }),
+    }),
   );
   return session;
 }

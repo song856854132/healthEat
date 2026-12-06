@@ -161,7 +161,7 @@ test("a past day lists its entries by meal, with day navigation", async ({ page 
   await expect(breakfast.getByTestId("log-entry")).toHaveCount(2);
   await expect(breakfast.getByRole("link", { name: "Mock oatmeal" })).toHaveAttribute(
     "href",
-    "/food/2001",
+    "/details/2001",
   );
   // A food with no cached name, from a photo: its id, and the confidence (display only) in the photo
   // panel's words: 0.8 is "likely".
@@ -374,7 +374,7 @@ test("Add food on a past day carries the date through search to Details", async 
   await expect(page).toHaveURL(new RegExp(`/search\\?q=banana&date=${day}$`));
   await expect(page.getByTestId("search-log-date")).toBeVisible();
   await page.getByRole("link", { name: "Mock banana" }).click();
-  await expect(page).toHaveURL(new RegExp(`/food/2001\\?date=${day}$`));
+  await expect(page).toHaveURL(new RegExp(`/details/2001\\?date=${day}$`));
   await expect(page.getByTestId("log-date")).toContainText("Logs to");
 
   await page.locator("#log").getByRole("button").click();
@@ -384,11 +384,11 @@ test("Add food on a past day carries the date through search to Details", async 
   await expect(page).toHaveURL(new RegExp(`/log/${day}$`));
 
   // Without a date (a plain search), Details logs to today and says nothing about a date.
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await expect(page.getByTestId("food-title")).toHaveText("Mock banana", { timeout: 30_000 });
   await expect(page.getByTestId("log-date")).toHaveCount(0);
   // A malformed date in the URL is ignored the same way.
-  await page.goto("/food/2001?date=2026-13-01");
+  await page.goto("/details/2001?date=2026-13-01");
   await expect(page.getByTestId("food-title")).toHaveText("Mock banana", { timeout: 30_000 });
   await expect(page.getByTestId("log-date")).toHaveCount(0);
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AdminProfileInput, CuratorProfileInput } from "@healtheat/shared";
@@ -148,6 +149,10 @@ function CuratorForm({ initial, username }: { initial: CuratorProfileView; usern
         {profile.editsCount} dictionary edit{profile.editsCount === 1 ? "" : "s"}
         {profile.lastEditAt ? `, the last on ${formatDay(profile.lastEditAt)}` : ""}.
       </p>
+      <p className="hint">
+        <Link href="/curate/allergens">Open the dictionary</Link> ·{" "}
+        <Link href="/curate/unmatched">Unmatched queue</Link>
+      </p>
       <form className="auth-form" onSubmit={onSubmit} noValidate>
         <fieldset disabled={pending} className={styles.fieldset}>
           {errors.form ? (
@@ -252,6 +257,9 @@ function AdminForm({ initial, username }: { initial: AdminProfileView; username:
       <p className="hint" data-testid="admin-counters">
         {profile.grantsCount} account change{profile.grantsCount === 1 ? "" : "s"}
         {profile.lastAuditAt ? `, the last on ${formatDay(profile.lastAuditAt)}` : ""}.
+      </p>
+      <p className="hint">
+        <Link href="/admin/users">Manage accounts</Link>
       </p>
       <form className="auth-form" onSubmit={onSubmit} noValidate>
         <fieldset disabled={pending} className={styles.fieldset}>

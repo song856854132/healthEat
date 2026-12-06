@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { LogListResponse } from "../packages/shared/src/index";
 import { makeAccount } from "./helpers";
 
 // Lane B (T12): /profile, the own-profile page (design doc, Pages table; R3-11, R3-14). Sharing
@@ -266,4 +267,79 @@ test("the profile fits a phone screen", async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// T47: the rubric asks the profile to list the user's own data with links. The logs are mocked
+// (schema-checked) because logging a real food needs USDA, which the local DEMO_KEY often refuses.
+test("the profile lists recent logs and the most-logged foods, each linking to the food and the day", async ({
+  page,
+}) => {
+  await signUp(page, "activity");
+  const entry = (
+    id: string,
+    date: string,
+    meal: string,
+    fdcId: number,
+    description: string,
+    grams: number,
+  ) => ({
+    id,
+    date,
+    meal,
+    fdcId,
+    description,
+    grams,
+    source: "search",
+    confidence: 1,
+    createdAt: `${date}T12:00:00.000Z`,
+  });
+  await page.route("**/api/users/me/logs*", (route) =>
+    route.fulfill({
+      json: LogListResponse.parse({
+        from: "2026-11-01",
+        to: "2026-11-30",
+        // The API answers oldest first.
+        entries: [
+          entry("a1", "2026-11-20", "breakfast", 2001, "Oats", 40),
+          entry("a2", "2026-11-21", "lunch", 2002, "Greek yogurt", 150),
+          entry("a3", "2026-11-22", "breakfast", 2001, "Oats", 45.5),
+        ],
+      }),
+    }),
+  );
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs");
+  await expect(recent.getByRole("listitem")).toHaveCount(3, { timeout: 30_000 });
+  // Newest first, each with links to the food and to its day log.
+  const first = recent.getByRole("listitem").first();
+  await expect(first.getByRole("link", { name: "Oats" })).toHaveAttribute("href", "/details/2001");
+  await expect(first.getByRole("link", { name: "Nov 22" })).toHaveAttribute(
+    "href",
+    "/log/2026-11-22",
+  );
+  await expect(first).toContainText("Breakfast");
+  await expect(first).toContainText("45.5 g");
+
+  const top = page.getByTestId("top-foods");
+  await expect(top.getByRole("listitem")).toHaveCount(2);
+  const most = top.getByRole("listitem").first();
+  await expect(most.getByRole("link", { name: "Oats" })).toHaveAttribute("href", "/details/2001");
+  await expect(most).toContainText("2 times");
+  await expect(top.getByRole("listitem").nth(1)).toContainText("1 time");
+});
+
+test("a profile with no logs says so and points to search and the day log", async ({ page }) => {
+  await signUp(page, "nologs");
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs");
+  await expect(recent).toContainText("No meals logged in the last 30 days", { timeout: 30_000 });
+  await expect(recent.getByRole("link", { name: "Search foods" })).toHaveAttribute(
+    "href",
+    "/search",
+  );
+  await expect(recent.getByRole("link", { name: "today’s day log" })).toHaveAttribute(
+    "href",
+    "/log",
+  );
+  await expect(page.getByTestId("top-foods")).toHaveCount(0);
 });

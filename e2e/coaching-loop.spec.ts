@@ -131,7 +131,7 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
 
   // Details: the matcher finds soy in the ingredient list, and logging it raises the hard alert.
   const chocolate = await findSoyChocolate(page.request);
-  await openDetails(page, chocolate.fdcId, () => page.goto(`/food/${chocolate.fdcId}`));
+  await openDetails(page, chocolate.fdcId, () => page.goto(`/details/${chocolate.fdcId}`));
   await expect(page.getByTestId("allergens")).toContainText("Soy");
   await logHere(page);
   await expect(page.getByTestId("log-alert")).toContainText("Contains Soy");
@@ -141,7 +141,7 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   const strip = page.getByTestId("alert-strip");
   await expect(strip).toContainText("Soy detected today in", { timeout: 30_000 });
   // The strip also links to today's log; the food's own link names it.
-  await expect(strip.locator(`a[href="/food/${chocolate.fdcId}"]`)).toHaveCount(1);
+  await expect(strip.locator(`a[href="/details/${chocolate.fdcId}"]`)).toHaveCount(1);
   await expect(page.getByTestId("band-header")).toContainText("1 of 7 days logged");
   // The meter counts today's log ("so far"), not the "Nothing logged today yet" state.
   await expect(page.getByTestId("calorie-status")).toContainText("so far");
@@ -160,14 +160,14 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   const suggestion = gap.getByTestId("gap-foods").getByRole("link").first();
   await expect(suggestion).toBeVisible({ timeout: 30_000 });
   const href = (await suggestion.getAttribute("href")) ?? "";
-  const gapFdcId = Number(/\/food\/(\d+)/.exec(href)?.[1]);
+  const gapFdcId = Number(/\/details\/(\d+)/.exec(href)?.[1]);
   expect(gapFdcId).toBeGreaterThan(0);
   const gapFood = ((await suggestion.textContent()) ?? "").trim();
   expect(gapFood.length).toBeGreaterThan(0);
 
   // Logging the suggestion raises that band's daily intake, and logs no soy alert.
   await openDetails(page, gapFdcId, () => suggestion.click());
-  await expect(page).toHaveURL(new RegExp(`/food/${gapFdcId}$`));
+  await expect(page).toHaveURL(new RegExp(`/details/${gapFdcId}$`));
   await logHere(page);
   await expect(page.getByTestId("log-alert")).toHaveCount(0);
   const after = await summary(page.request);
@@ -184,7 +184,7 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   const entries = page.getByTestId("log-entry");
   await expect(entries).toHaveCount(2, { timeout: 30_000 });
   for (const fdcId of [chocolate.fdcId, gapFdcId])
-    await expect(entries.locator(`a[href="/food/${fdcId}"]`)).toHaveCount(1);
+    await expect(entries.locator(`a[href="/details/${fdcId}"]`)).toHaveCount(1);
 });
 
 // The preview database is shared: each run deletes the account it made (logs, settings and profiles

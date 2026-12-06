@@ -15,6 +15,8 @@ import {
   updateMemberProfile,
 } from "../lib/account";
 import { firstPerField } from "../lib/form";
+import { profileHref } from "../lib/profiles";
+import { ActivitySection } from "./related-data";
 import { ROLE_LABELS, orderedRoles } from "../lib/roles";
 import { AdminProfileSection, CuratorProfileSection } from "./role-profiles";
 import { SWITCHED, confirmSession } from "./session";
@@ -66,6 +68,7 @@ export function ProfileView() {
     <main>
       <h1>Your profile</h1>
       <AccountSection me={me} />
+      <ActivitySection key={`activity|${me.user.username}`} username={me.user.username} />
       <BodySection key={`body|${me.user.username}`} username={me.user.username} />
       <AllergenSettingsSection key={`allergens|${me.user.username}`} username={me.user.username} />
       <SharingSection key={`sharing|${me.user.username}`} username={me.user.username} />
@@ -108,7 +111,11 @@ function AccountSection({ me }: { me: MeResponse }) {
           </time>
         </dd>
       </dl>
-      <p className="hint">Your username cannot be changed. Other people see only your username.</p>
+      <p className="hint">
+        Your username cannot be changed. Others see your public profile: your username, roles and
+        join date, plus your phone or Curator details only if you share them.{" "}
+        <Link href={profileHref(me.user.username)}>See your public profile</Link>
+      </p>
       <EmailForm key={me.user.username} username={me.user.username} email={me.user.email} />
     </section>
   );

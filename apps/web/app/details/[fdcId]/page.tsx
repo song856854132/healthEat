@@ -13,7 +13,8 @@ type Props = {
 export const metadata: Metadata = { title: "Food details · healthEat" };
 
 /**
- * /food/[fdcId] (design doc, Pages table: Details). The id is the USDA FoodData Central id, so the
+ * /details/[fdcId] (design doc, Pages table: Details; renamed from /food/[fdcId] in T47 so the URL matches
+ * the course rubric's /details/{id}, and next.config.ts redirects old /food/ links here). The id is the USDA FoodData Central id, so the
  * URL names the food on its own; anything that is not a positive integer is a 404 without an API call.
  * `?date=YYYY-MM-DD` (from a day log's "Add food") makes "Log this" log to that day.
  */

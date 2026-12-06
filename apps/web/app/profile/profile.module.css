@@ -77,3 +77,31 @@
 table.settingsTable th {
   white-space: normal;
 }
+
+/* T47: a 24-character username has no break point; let the public profile heading wrap it at phone width. */
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* T47: the account's own logs, a food on the left and its date, meal and amount on the right. */
+.rows {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.rows > li:first-child {
+  border-top: 0;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
