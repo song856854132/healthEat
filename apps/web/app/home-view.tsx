@@ -22,6 +22,8 @@ import {
   shortDate,
 } from "./lib/home";
 import { EXAMPLE_WEEK } from "./lib/example-week";
+import { foodHref } from "./lib/foods";
+import { profileHref } from "./lib/profiles";
 import { formatAmount } from "./lib/nutrients";
 import { AdminHome } from "./admin-home";
 import { CuratorHome } from "./curator-home";
@@ -161,7 +163,7 @@ function PublicFeed({ data }: { data: PublicHomeResponse }) {
             <ol className={styles.rows}>
               {data.foods.map((f) => (
                 <li key={f.fdcId}>
-                  <Link href={`/food/${f.fdcId}`}>{f.description ?? `Food ${f.fdcId}`}</Link>
+                  <Link href={foodHref(f.fdcId)}>{f.description ?? `Food ${f.fdcId}`}</Link>
                   <span className={styles.num}>
                     {f.count}
                     <span className="sr-only"> log{f.count === 1 ? "" : "s"}</span>
@@ -198,7 +200,7 @@ function PublicFeed({ data }: { data: PublicHomeResponse }) {
               {data.profiles.map((p) => (
                 <li key={p.username}>
                   <span>
-                    {p.username}
+                    <Link href={profileHref(p.username)}>{p.username}</Link>
                     {p.badges.includes("curator") ? (
                       <span className={`role-badge ${styles.badge}`}>Curator</span>
                     ) : null}
@@ -245,7 +247,7 @@ function AlertStrip({ alerts }: { alerts: SummaryResponse["alerts"] }) {
       {alerts.map((a) => (
         <p key={`${a.key}-${a.fdcId}`}>
           {a.displayName} detected today in{" "}
-          <Link href={`/food/${a.fdcId}`}>{a.description ?? `food ${a.fdcId}`}</Link>
+          <Link href={foodHref(a.fdcId)}>{a.description ?? `food ${a.fdcId}`}</Link>
           {a.matchKind === "description" ? " (food-category estimate)" : ""}. {a.displayName} is on
           your avoid list.
         </p>
@@ -524,7 +526,7 @@ function GapFoods({ nutrientId }: { nutrientId: number }) {
       <ul className={styles.rows} data-testid="gap-foods">
         {foods.map((f) => (
           <li key={f.fdcId}>
-            <Link href={`/food/${f.fdcId}`}>{f.description}</Link>
+            <Link href={foodHref(f.fdcId)}>{f.description}</Link>
             <span className="hint">
               {formatAmount(f.portionGrams)} g, about {formatAmount(f.amountPerPortion)}{" "}
               {nutrient.unit} {lowerFirst(nutrient.name)}

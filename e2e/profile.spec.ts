@@ -1,10 +1,44 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { LogListResponse } from "../packages/shared/src/index";
 import { makeAccount } from "./helpers";
 
 // Lane B (T12): /profile, the own-profile page (design doc, Pages table; R3-11, R3-14). Sharing
 // choices and the phone number are saved through PUT /api/users/me/profiles/member, and Delete
 // account runs DELETE /api/users/me. Done when: the deleted account can no longer log in.
+
+/**
+ * Waits until every /profile section has finished loading. A test that then ends the session from
+ * "another tab" must wait: a section still loading would get a 401 for the ended session, and the page
+ * would rightly sign itself out (T47 added a section that loads two requests in turn).
+ */
+async function profileLoaded(page: Page) {
+  await expect(page.getByTestId("body-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("allergen-settings-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("recent-logs")).toBeVisible({ timeout: 30_000 });
+}
+
+/** A schema-shaped log entry for mocked GET /api/users/me/logs answers. */
+function logEntry(
+  id: string,
+  date: string,
+  meal: string,
+  fdcId: number,
+  description: string | null,
+  grams: number,
+) {
+  return {
+    id,
+    date,
+    meal,
+    fdcId,
+    description,
+    grams,
+    source: "search",
+    confidence: 1,
+    createdAt: `${date}T12:00:00.000Z`,
+  };
+}
 
 async function signUp(page: Page, prefix: string) {
   const account = makeAccount(prefix);
@@ -153,6 +187,7 @@ test("Delete never removes an account another tab signed in to meanwhile", async
   await expect(page.getByTestId("profile-username")).toHaveText(first.username, {
     timeout: 30_000,
   });
+  await profileLoaded(page);
   await page.getByRole("button", { name: "Delete account…" }).click();
   await page.getByLabel(/Type your username/).fill(first.username);
 
@@ -266,4 +301,143 @@ test("the profile fits a phone screen", async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// T47: the rubric asks the profile to list the user's own data with links. The logs are mocked
+// (schema-checked) because logging a real food needs USDA, which the local DEMO_KEY often refuses.
+test("the profile lists recent logs and the most-logged foods, each linking to the food and the day", async ({
+  page,
+}) => {
+  await signUp(page, "activity");
+  const asked: URL[] = [];
+  await page.route("**/api/users/me/logs*", (route) => {
+    asked.push(new URL(route.request().url()));
+    return route.fulfill({
+      json: LogListResponse.parse({
+        from: "2026-11-01",
+        to: "2026-11-30",
+        // The API answers oldest first.
+        entries: [
+          logEntry("a1", "2026-11-20", "breakfast", 2001, "Oats", 40),
+          logEntry("a2", "2026-11-21", "lunch", 2002, "Greek yogurt", 150),
+          logEntry("a3", "2026-11-22", "breakfast", 2001, "Oats", 45.5),
+        ],
+      }),
+    });
+  });
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs");
+  await expect(recent.getByRole("listitem")).toHaveCount(3, { timeout: 30_000 });
+  // Newest first, each with links to the food and to its day log.
+  const first = recent.getByRole("listitem").first();
+  await expect(first.getByRole("link", { name: "Oats" })).toHaveAttribute("href", "/details/2001");
+  await expect(first.getByRole("link", { name: "Nov 22" })).toHaveAttribute(
+    "href",
+    "/log/2026-11-22",
+  );
+  await expect(first).toContainText("Breakfast");
+  await expect(first).toContainText("45.5 g");
+
+  const top = page.getByTestId("top-foods");
+  await expect(top.getByRole("listitem")).toHaveCount(2);
+  const most = top.getByRole("listitem").first();
+  await expect(most.getByRole("link", { name: "Oats" })).toHaveAttribute("href", "/details/2001");
+  await expect(most).toContainText("2 times");
+  await expect(top.getByRole("listitem").nth(1)).toContainText("1 time");
+
+  // "The last 30 days": the window asked for ends today and starts 29 days before it.
+  const window = asked.at(-1)!;
+  const from = Date.parse(`${window.searchParams.get("from")}T00:00:00Z`);
+  const to = Date.parse(`${window.searchParams.get("to")}T00:00:00Z`);
+  expect((to - from) / 86_400_000).toBe(29);
+});
+
+test("the profile shows the 10 newest logs and the top 5 foods, equal counts by name", async ({
+  page,
+}) => {
+  await signUp(page, "heavy");
+  // Oldest first, as the API answers. Carrot is logged before Banana and both twice, so first-logged
+  // order and name order differ; the newest entry is a photo log whose food has no cached name.
+  const foods: Array<[number, string | null]> = [
+    [3003, "Carrot"],
+    [3001, "Apple"],
+    [3003, "Carrot"],
+    [3002, "Banana"],
+    [3002, "Banana"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3004, "Dates"],
+    [3006, null],
+  ];
+  await page.route("**/api/users/me/logs*", (route) =>
+    route.fulfill({
+      json: LogListResponse.parse({
+        from: "2026-11-01",
+        to: "2026-11-30",
+        entries: foods.map(([fdcId, name], i) => {
+          const day = `2026-11-${String(i + 1).padStart(2, "0")}`;
+          return logEntry(`h${i}`, day, "lunch", fdcId, name, 100);
+        }),
+      }),
+    }),
+  );
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs").getByRole("listitem");
+  await expect(recent).toHaveCount(10, { timeout: 30_000 });
+  await expect(recent.first().getByRole("link", { name: "Food 3006" })).toHaveAttribute(
+    "href",
+    "/details/3006",
+  );
+  // The tenth newest is Nov 3; the two oldest (Nov 1 and Nov 2) are left out.
+  await expect(recent.last().getByRole("link", { name: "Nov 3" })).toHaveAttribute(
+    "href",
+    "/log/2026-11-03",
+  );
+
+  const top = page.getByTestId("top-foods").getByRole("link");
+  await expect(top).toHaveText(["Eggs", "Banana", "Carrot", "Apple", "Dates"]);
+});
+
+test("when the logs cannot load, the activity section says so, the rest of the profile works, and Try again recovers", async ({
+  page,
+}) => {
+  await signUp(page, "actfail");
+  // Every load fails until the test says otherwise (a dev-mode double render may load twice).
+  let fail = true;
+  await page.route("**/api/users/me/logs*", (route) =>
+    fail
+      ? route.fulfill({ status: 503, json: { error: "database_unavailable" } })
+      : route.fallback(),
+  );
+  await page.goto("/profile");
+  const error = page.getByTestId("activity-error");
+  await expect(error).toContainText("Your logs could not be loaded.", { timeout: 30_000 });
+  await expect(error).toContainText("The database is not answering right now");
+  await expect(page.getByTestId("body-form")).toBeVisible();
+  fail = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("recent-logs")).toContainText(
+    "No meals logged in the last 30 days",
+    { timeout: 30_000 },
+  );
+  await expect(page.getByTestId("activity-error")).toHaveCount(0);
+});
+
+test("a profile with no logs says so and points to search and the day log", async ({ page }) => {
+  await signUp(page, "nologs");
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs");
+  await expect(recent).toContainText("No meals logged in the last 30 days", { timeout: 30_000 });
+  await expect(recent.getByRole("link", { name: "Search foods" })).toHaveAttribute(
+    "href",
+    "/search",
+  );
+  await expect(recent.getByRole("link", { name: "today’s day log" })).toHaveAttribute(
+    "href",
+    "/log",
+  );
+  await expect(page.getByTestId("top-foods")).toHaveCount(0);
 });

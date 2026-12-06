@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { FOOD_CATEGORY_ESTIMATE_LABEL } from "@healtheat/shared";
 import type {
   AllergenAlert,
@@ -17,6 +17,7 @@ import { CachedNote } from "../../cached-note";
 import { getFood } from "../../lib/foods";
 import type { Failure } from "../../lib/foods";
 import { formatAmount, headlineFirst, scaled } from "../../lib/nutrients";
+import { profileHref } from "../../lib/profiles";
 import { getMyAllergens } from "../../lib/settings";
 import styles from "../../foods.module.css";
 import { LogForm } from "./log-form";
@@ -400,7 +401,16 @@ function OnHealthEat({ stats, member }: { stats: LocalStats; member: boolean }) 
           : `Logged ${times(logCount7d, "time", "times")} in the last 7 days by ${times(memberCount7d, "member", "members")}.`}
       </p>
       {publicLoggers && publicLoggers.length > 0 ? (
-        <p data-testid="local-loggers">Members who share their logs: {publicLoggers.join(", ")}.</p>
+        <p data-testid="local-loggers">
+          Members who share their logs:{" "}
+          {publicLoggers.map((u, i) => (
+            <Fragment key={u}>
+              {i > 0 ? ", " : ""}
+              <Link href={profileHref(u)}>{u}</Link>
+            </Fragment>
+          ))}
+          .
+        </p>
       ) : null}
       {member && myGrams7d !== null ? (
         <p data-testid="local-mine">

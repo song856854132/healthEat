@@ -46,7 +46,7 @@ export function readLogDate(value: string | string[] | undefined): string | unde
 
 /** Details for a food; with a log date, "Log this" logs to that day. */
 export function foodHref(fdcId: number, date?: string, hash = ""): string {
-  return `/food/${fdcId}${date ? `?date=${date}` : ""}${hash}`;
+  return `/details/${fdcId}${date ? `?date=${date}` : ""}${hash}`;
 }
 
 /** The /search URL for these criteria; page 1 and "all types" are left out to keep URLs short. */

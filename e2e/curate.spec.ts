@@ -688,6 +688,15 @@ test("the Curator profile on /profile: counters shown, details saved", async ({ 
   await expect(section.getByTestId("curator-counters")).toContainText("3 dictionary edits", {
     timeout: 30_000,
   });
+  // T47: the section links to the Curator's own work.
+  await expect(section.getByRole("link", { name: "Open the dictionary" })).toHaveAttribute(
+    "href",
+    "/curate/allergens",
+  );
+  await expect(section.getByRole("link", { name: "Unmatched queue" })).toHaveAttribute(
+    "href",
+    "/curate/unmatched",
+  );
   await section.getByLabel("Credentials (optional)").fill("RD");
   await section.getByLabel("Specialties (optional)").fill("dairy,  FODMAP ,");
   await section.getByRole("checkbox", { name: /newest public profiles/ }).check();

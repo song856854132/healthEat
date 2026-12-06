@@ -12,7 +12,7 @@ import type { LocalStats } from "../packages/shared/src/index";
 import { randomUUID } from "node:crypto";
 import { mockSession } from "./role-mocks";
 
-// Lane B (T24): /search?q=&dataType=&page= and /food/[fdcId] in a real browser. The first spec goes
+// Lane B (T24): /search?q=&dataType=&page= and /details/[fdcId] in a real browser. The first spec goes
 // through the real stack to USDA FoodData Central (the rubric requires Search and Details to hit a
 // remote API); the rest answer /api/foods/* from mocks so paging, the cached label and the error
 // states are deterministic. Every mock is parsed with the shared schema, so it cannot drift from the
@@ -52,7 +52,7 @@ test("search USDA, open a result, and log it once signed in", async ({ page }) =
   expect(name.length).toBeGreaterThan(0);
 
   await first.getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/food\/\d+$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/details\/\d+$/, { timeout: 30_000 });
   await expect(page.getByTestId("food-title")).toHaveText(name, { timeout: 30_000 });
   await expect(page.getByTestId("nutrients")).toBeVisible();
 
@@ -204,7 +204,7 @@ test("a cached search page and a cached food say so", async ({ page }) => {
   );
   await page.goto("/search?q=cheddar");
   await expect(page.getByTestId("cached-note")).toContainText("Nov 10, 2026");
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await expect(page.getByTestId("food-title")).toHaveText("Mock cheddar");
   await expect(page.getByTestId("cached-note")).toBeVisible();
 });
@@ -270,7 +270,7 @@ test("details: allergens, portions and a hard alert when logging", async ({ page
       }),
     });
   });
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await expect(page.getByTestId("food-title")).toHaveText("Mock cheddar");
 
   const chips = page.getByTestId("allergens");
@@ -341,7 +341,7 @@ test("details for a member: the form first, the avoided allergen above Log, and 
         localStats: {
           logCount7d: logged ? 4 : 3,
           memberCount7d: 2,
-          publicLoggers: ["dana_rd"],
+          publicLoggers: ["dana_rd", "sam_k"],
           myGrams7d: logged ? 84 : 28,
         },
       }),
@@ -376,7 +376,7 @@ test("details for a member: the form first, the avoided allergen above Log, and 
     });
   });
 
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await expect(page.getByTestId("food-title")).toHaveText("Mock cheddar", { timeout: 30_000 });
   // Only the avoided allergen is named; Lactose is tracked, not avoided.
   const warning = page.getByTestId("avoid-warning");
@@ -403,8 +403,13 @@ test("details for a member: the form first, the avoided allergen above Log, and 
     "Logged 3 times in the last 7 days by 2 members.",
   );
   await expect(page.getByTestId("local-loggers")).toHaveText(
-    "Members who share their logs: dana_rd.",
+    "Members who share their logs: dana_rd, sam_k.",
   );
+  // T47: each name links to that member's public profile.
+  const loggers = page.getByTestId("local-loggers").getByRole("link");
+  await expect(loggers).toHaveText(["dana_rd", "sam_k"]);
+  await expect(loggers.first()).toHaveAttribute("href", "/profile/dana_rd");
+  await expect(loggers.nth(1)).toHaveAttribute("href", "/profile/sam_k");
   await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 28 g in all.");
 
   // The log call's alert replaces the warning, in the same place, and is announced.
@@ -467,7 +472,7 @@ test("details for a member: a failed allergen settings read is said, and Check a
       : route.fulfill({ status: 503, json: { error: "database_unavailable" } }),
   );
   await page.route("**/api/foods/2001", (route) => route.fulfill({ json: details() }));
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   const unknown = page.getByTestId("avoid-unknown");
   await expect(unknown).toContainText("Could not check your allergen settings", {
     timeout: 30_000,
@@ -517,7 +522,7 @@ test("details: another account in another tab drops the last log's answer and th
       }),
     }),
   );
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 28 g in all.", {
     timeout: 30_000,
   });
@@ -566,7 +571,7 @@ test("log this: a retry after a lost answer reuses its requestId, a new log gets
       }),
     });
   });
-  await page.goto("/food/2001");
+  await page.goto("/details/2001");
   await page.getByLabel("Meal").selectOption("lunch");
   const log = page.getByRole("button", { name: "Log 28 g" });
   await log.click();
@@ -584,18 +589,27 @@ test("an unknown food and a malformed id", async ({ page }) => {
   await page.route("**/api/foods/999999999", (route) =>
     route.fulfill({ status: 404, json: { error: "food_not_found" } }),
   );
-  await page.goto("/food/999999999");
+  await page.goto("/details/999999999");
   await expect(page.getByTestId("food-error")).toContainText("Food not found");
 
-  const res = await page.goto("/food/not-a-number");
+  const res = await page.goto("/details/not-a-number");
   expect(res?.status()).toBe(404);
+});
+
+// T47: the rubric maps Details to /details/{id}; old /food/{id} links and bookmarks still land there.
+test("an old /food/ link redirects permanently to /details/ and keeps the log date", async ({
+  page,
+}) => {
+  const res = await page.request.get("/food/2001?date=2026-11-20", { maxRedirects: 0 });
+  expect(res.status()).toBe(308);
+  expect(res.headers()["location"]).toBe("/details/2001?date=2026-11-20");
 });
 
 test("no horizontal scrolling at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await mockSearch(page);
   await page.route("**/api/foods/2001", (route) => route.fulfill({ json: details() }));
-  for (const url of ["/search?q=a+very+long+search+term+for+narrow+screens", "/food/2001"]) {
+  for (const url of ["/search?q=a+very+long+search+term+for+narrow+screens", "/details/2001"]) {
     await page.goto(url);
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByText(/result on page 1|Mock cheddar/).first()).toBeVisible();

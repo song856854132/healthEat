@@ -15,6 +15,8 @@ import {
   updateMemberProfile,
 } from "../lib/account";
 import { firstPerField } from "../lib/form";
+import { profileHref } from "../lib/profiles";
+import { ActivitySection } from "./related-data";
 import { ROLE_LABELS, orderedRoles } from "../lib/roles";
 import { AdminProfileSection, CuratorProfileSection } from "./role-profiles";
 import { SWITCHED, confirmSession } from "./session";
@@ -69,6 +71,9 @@ export function ProfileView() {
       <BodySection key={`body|${me.user.username}`} username={me.user.username} />
       <AllergenSettingsSection key={`allergens|${me.user.username}`} username={me.user.username} />
       <SharingSection key={`sharing|${me.user.username}`} username={me.user.username} />
+      {/* Below the settings Home links to (#body, #allergens): it loads two requests in turn, and
+          rendering above them would move them after they were scrolled into view. */}
+      <ActivitySection key={`activity|${me.user.username}`} username={me.user.username} />
       {me.user.roles.includes("curator") ? (
         <CuratorProfileSection key={`curator|${me.user.username}`} username={me.user.username} />
       ) : null}
@@ -108,7 +113,11 @@ function AccountSection({ me }: { me: MeResponse }) {
           </time>
         </dd>
       </dl>
-      <p className="hint">Your username cannot be changed. Other people see only your username.</p>
+      <p className="hint">
+        Your username cannot be changed. Others see your public profile: your username, roles and
+        join date, your phone only if you choose to show it, and your Curator details if you are a
+        Curator. <Link href={profileHref(me.user.username)}>See your public profile</Link>
+      </p>
       <EmailForm key={me.user.username} username={me.user.username} email={me.user.email} />
     </section>
   );

@@ -416,6 +416,11 @@ test("the Admin profile on /profile: counters shown, the note saved, never to an
   await expect(section.getByTestId("admin-counters")).toContainText("4 account changes", {
     timeout: 30_000,
   });
+  // T47: the section links to the accounts an Admin manages.
+  await expect(section.getByRole("link", { name: "Manage accounts" })).toHaveAttribute(
+    "href",
+    "/admin/users",
+  );
   const note = section.getByLabel("Private note (optional)");
   await note.fill("  Rotate the bootstrap Admin in December ");
   await section.getByRole("button", { name: "Save" }).click();

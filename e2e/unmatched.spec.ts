@@ -147,7 +147,7 @@ test("Curator Home links to the queue; the queue lists phrases, most foods first
   ).toBeVisible();
   await expect(rows.nth(0).getByRole("link", { name: "food 2002" })).toHaveAttribute(
     "href",
-    "/food/2002",
+    "/details/2002",
   );
   await expect(rows.nth(2)).toContainText("in 1 cached food");
   // New phrases can be mapped or ignored; the allergens come from the dictionary.

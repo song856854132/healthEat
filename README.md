@@ -5,6 +5,7 @@ when your week is running low on a nutrient, which real foods close the gap, and
 exposure to the ingredients your body reacts to. Kambaz open-ended final project, graduate tier.
 
 - Design and plan: [`docs/designs/healtheat-nutrient-coach.md`](docs/designs/healtheat-nutrient-coach.md) (approved; tasks T1 to T22 and T25 to T28 at the end)
+- Data model (UML class diagram): [`docs/designs/uml.md`](docs/designs/uml.md), also on the wiki page [Design](https://github.com/song856854132/healthEat/wiki/Design)
 - How the team works: [`docs/team-workflow.md`](docs/team-workflow.md)
 - New teammate: [`docs/ONBOARDING.md`](docs/ONBOARDING.md)
 - Backlog beyond the plan: [`TODOS.md`](TODOS.md)

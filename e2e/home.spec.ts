@@ -97,7 +97,7 @@ test("anonymous Home lists this week's foods, allergens and profiles, without us
   const foods = page.getByTestId("feed-foods");
   await expect(foods.getByRole("link", { name: "Mock oats" })).toHaveAttribute(
     "href",
-    "/food/1001",
+    "/details/1001",
   );
   await expect(foods).toContainText("3 logs");
   await expect(foods.getByRole("link", { name: "Food 1002" })).toBeVisible();
@@ -110,6 +110,11 @@ test("anonymous Home lists this week's foods, allergens and profiles, without us
   await expect(foods.getByRole("heading")).toHaveText("Foods logged most");
   const profiles = page.getByTestId("feed-profiles");
   await expect(profiles).toContainText("mock_curator");
+  // T47: a listed name opens that account's public profile.
+  await expect(profiles.getByRole("link", { name: "mock_curator" })).toHaveAttribute(
+    "href",
+    "/profile/mock_curator",
+  );
   await expect(profiles).toContainText("Curator");
   await expect(profiles).toContainText("joined Nov 1, 2026");
   // Ranked lists keep their order for screen readers.
@@ -420,7 +425,7 @@ test("Member Home: the alert strip, today's calorie meter and the exposure meter
   await expect(alert).toContainText("Soy is on your avoid list.");
   await expect(alert.getByRole("link", { name: "Mock dark chocolate" })).toHaveAttribute(
     "href",
-    "/food/2001",
+    "/details/2001",
   );
 
   const meter = page.getByTestId("calorie-meter");
@@ -472,7 +477,7 @@ test("close the gap suggests foods for the lowest band, and for any other low ba
   const foods = gapSection.getByTestId("gap-foods");
   await expect(foods.getByRole("link", { name: "Mock sunflower seeds" })).toHaveAttribute(
     "href",
-    "/food/3001",
+    "/details/3001",
   );
   await expect(foods).toContainText("28 g, about 7.4 mg vitamin E");
   await expect(gapSection.getByRole("button", { name: "Vitamin E" })).toHaveAttribute(
