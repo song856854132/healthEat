@@ -133,6 +133,12 @@ test("the coaching loop: a soy hard alert from soy lecithin, then close the gap 
   const chocolate = await findSoyChocolate(page.request);
   await openDetails(page, chocolate.fdcId, () => page.goto(`/details/${chocolate.fdcId}`));
   await expect(page.getByTestId("allergens")).toContainText("Soy");
+  // The form has read the member's allergen settings: the avoided allergen shows above Log. Logging
+  // before that read ends records the answer under "still checking", and the page then drops it
+  // (a known race, not this test's subject; seen on the PR #99 preview run).
+  await expect(page.getByTestId("avoid-warning")).toContainText("Contains Soy", {
+    timeout: 30_000,
+  });
   await logHere(page);
   await expect(page.getByTestId("log-alert")).toContainText("Contains Soy");
 
