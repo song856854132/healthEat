@@ -11,8 +11,8 @@ export const metadata: Metadata = {
 // Bump when the text changes in substance. The policy describes the app as built: each statement
 // matches the code it names (apps/api models, lib/session.ts, routes/auth.ts, services/account.ts),
 // and e2e/privacy-about.spec.ts checks that every cookie the site sets is listed here.
-const UPDATED = "November 20, 2026";
-const UPDATED_ISO = "2026-11-20";
+const UPDATED = "December 2, 2026";
+const UPDATED_ISO = "2026-12-02";
 
 /**
  * /privacy (design doc, Pages table; "Privacy policy on first visit" and "Privacy policy must
@@ -29,9 +29,9 @@ export default function PrivacyPage() {
       <p className={styles.summary}>
         <strong>In short:</strong> {APP_NAME} stores what you log so it can show your week. No other
         account can read your logs. Meal photos are analysed by Anthropic and not stored by{" "}
-        {APP_NAME}. Food searches go to USDA FoodData Central. There are two cookies, both needed to
-        run the site, and no analytics or advertising. You can delete your account and everything in
-        it.
+        {APP_NAME}. Food searches go to USDA FoodData Central. Pages set two cookies, both needed to
+        run the site, and there is no analytics or advertising. You can delete your account and
+        everything in it.
       </p>
 
       <p>
@@ -166,10 +166,10 @@ export default function PrivacyPage() {
         </table>
       </div>
       <p>
-        Both cookies are first-party and needed for the site to work. The only other cookie is{" "}
-        <code>he_spike</code>, set only if you press &quot;Set cookie&quot; in the connection check
-        on the Home page; it holds a fixed test name, nothing about you, and expires after an hour
-        or when you press &quot;Clear cookie&quot;.
+        Both cookies are first-party and needed for the site to work, and no page sets any other.
+        The API also keeps a developer test address that no page uses; calling it sets a{" "}
+        <code>he_spike</code> cookie that holds the test name sent to it (&quot;spike&quot; if
+        none), signed by the server, and expires after an hour.
       </p>
 
       <h2 id="delete">Deleting your account</h2>

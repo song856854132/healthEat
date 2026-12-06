@@ -13,7 +13,6 @@ const nextConfig: NextConfig = {
   // 65 s spike request. The API function window on Vercel Hobby is 300 s; stay just under it.
   experimental: { proxyTimeout: 290_000 },
   transpilePackages: ["@healtheat/shared"],
-  env: { NEXT_PUBLIC_API_ORIGIN_LABEL: apiOrigin },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
   },
