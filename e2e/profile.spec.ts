@@ -7,6 +7,17 @@ import { makeAccount } from "./helpers";
 // choices and the phone number are saved through PUT /api/users/me/profiles/member, and Delete
 // account runs DELETE /api/users/me. Done when: the deleted account can no longer log in.
 
+/**
+ * Waits until every /profile section has finished loading. A test that then ends the session from
+ * "another tab" must wait: a section still loading would get a 401 for the ended session, and the page
+ * would rightly sign itself out (T47 added a section that loads two requests in turn).
+ */
+async function profileLoaded(page: Page) {
+  await expect(page.getByTestId("body-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("allergen-settings-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("recent-logs")).toBeVisible({ timeout: 30_000 });
+}
+
 async function signUp(page: Page, prefix: string) {
   const account = makeAccount(prefix);
   const res = await page.request.post("/api/auth/register", { data: account });
@@ -154,6 +165,7 @@ test("Delete never removes an account another tab signed in to meanwhile", async
   await expect(page.getByTestId("profile-username")).toHaveText(first.username, {
     timeout: 30_000,
   });
+  await profileLoaded(page);
   await page.getByRole("button", { name: "Delete account…" }).click();
   await page.getByLabel(/Type your username/).fill(first.username);
 
