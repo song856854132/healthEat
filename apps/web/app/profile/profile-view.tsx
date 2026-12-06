@@ -68,10 +68,12 @@ export function ProfileView() {
     <main>
       <h1>Your profile</h1>
       <AccountSection me={me} />
-      <ActivitySection key={`activity|${me.user.username}`} username={me.user.username} />
       <BodySection key={`body|${me.user.username}`} username={me.user.username} />
       <AllergenSettingsSection key={`allergens|${me.user.username}`} username={me.user.username} />
       <SharingSection key={`sharing|${me.user.username}`} username={me.user.username} />
+      {/* Below the settings Home links to (#body, #allergens): it loads two requests in turn, and
+          rendering above them would move them after they were scrolled into view. */}
+      <ActivitySection key={`activity|${me.user.username}`} username={me.user.username} />
       {me.user.roles.includes("curator") ? (
         <CuratorProfileSection key={`curator|${me.user.username}`} username={me.user.username} />
       ) : null}

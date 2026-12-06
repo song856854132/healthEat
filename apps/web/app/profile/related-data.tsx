@@ -72,7 +72,8 @@ export function ActivitySection({ username }: { username: string }) {
 }
 
 function Activity({ entries }: { entries: readonly LogEntryView[] }) {
-  // The API answers oldest first; the newest come first here.
+  // The API answers oldest first, by day and then by meal (breakfast to snack); reversed, the latest day
+  // and its latest meal come first.
   const recent = [...entries].reverse().slice(0, RECENT);
   const top = topFoods(entries);
   return (

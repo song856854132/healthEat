@@ -105,3 +105,8 @@ table.settingsTable th {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* A Curator bio is typed in a textarea: keep its line breaks (T47). */
+.bio {
+  white-space: pre-line;
+}

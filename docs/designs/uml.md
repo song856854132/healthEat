@@ -1,6 +1,10 @@
 # healthEat data model (UML class diagram)
 
-This class diagram covers the Mongoose models in `apps/api/src/models/`. The repository wiki page
+This class diagram covers the user and domain models in `apps/api/src/models/` and their join
+collections. It leaves out five supporting collections with no relationships of their own:
+LoginAttempt (failed-login counters), SearchCache (cached USDA search pages), PublicFeedSnapshot (the
+anonymous Home feed), VisionDailyTotal (the app-wide daily photo-call cap) and DictionarySeed (which
+seed allergens were written). The repository wiki page
 [Design](https://github.com/song856854132/healthEat/wiki/Design) shows the same diagram, as the course
 rubric asks. This file is its source: when a model changes, update this file and copy it to the wiki.
 
@@ -18,6 +22,7 @@ classDiagram
     String status
     Date privacyAckAt
     Boolean deletionPending
+    Date createdAt
   }
   class MemberProfile {
     ObjectId userId

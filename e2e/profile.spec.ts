@@ -18,6 +18,28 @@ async function profileLoaded(page: Page) {
   await expect(page.getByTestId("recent-logs")).toBeVisible({ timeout: 30_000 });
 }
 
+/** A schema-shaped log entry for mocked GET /api/users/me/logs answers. */
+function logEntry(
+  id: string,
+  date: string,
+  meal: string,
+  fdcId: number,
+  description: string | null,
+  grams: number,
+) {
+  return {
+    id,
+    date,
+    meal,
+    fdcId,
+    description,
+    grams,
+    source: "search",
+    confidence: 1,
+    createdAt: `${date}T12:00:00.000Z`,
+  };
+}
+
 async function signUp(page: Page, prefix: string) {
   const account = makeAccount(prefix);
   const res = await page.request.post("/api/auth/register", { data: account });
@@ -287,38 +309,22 @@ test("the profile lists recent logs and the most-logged foods, each linking to t
   page,
 }) => {
   await signUp(page, "activity");
-  const entry = (
-    id: string,
-    date: string,
-    meal: string,
-    fdcId: number,
-    description: string,
-    grams: number,
-  ) => ({
-    id,
-    date,
-    meal,
-    fdcId,
-    description,
-    grams,
-    source: "search",
-    confidence: 1,
-    createdAt: `${date}T12:00:00.000Z`,
-  });
-  await page.route("**/api/users/me/logs*", (route) =>
-    route.fulfill({
+  const asked: URL[] = [];
+  await page.route("**/api/users/me/logs*", (route) => {
+    asked.push(new URL(route.request().url()));
+    return route.fulfill({
       json: LogListResponse.parse({
         from: "2026-11-01",
         to: "2026-11-30",
         // The API answers oldest first.
         entries: [
-          entry("a1", "2026-11-20", "breakfast", 2001, "Oats", 40),
-          entry("a2", "2026-11-21", "lunch", 2002, "Greek yogurt", 150),
-          entry("a3", "2026-11-22", "breakfast", 2001, "Oats", 45.5),
+          logEntry("a1", "2026-11-20", "breakfast", 2001, "Oats", 40),
+          logEntry("a2", "2026-11-21", "lunch", 2002, "Greek yogurt", 150),
+          logEntry("a3", "2026-11-22", "breakfast", 2001, "Oats", 45.5),
         ],
       }),
-    }),
-  );
+    });
+  });
   await page.goto("/profile");
   const recent = page.getByTestId("recent-logs");
   await expect(recent.getByRole("listitem")).toHaveCount(3, { timeout: 30_000 });
@@ -338,6 +344,86 @@ test("the profile lists recent logs and the most-logged foods, each linking to t
   await expect(most.getByRole("link", { name: "Oats" })).toHaveAttribute("href", "/details/2001");
   await expect(most).toContainText("2 times");
   await expect(top.getByRole("listitem").nth(1)).toContainText("1 time");
+
+  // "The last 30 days": the window asked for ends today and starts 29 days before it.
+  const window = asked.at(-1)!;
+  const from = Date.parse(`${window.searchParams.get("from")}T00:00:00Z`);
+  const to = Date.parse(`${window.searchParams.get("to")}T00:00:00Z`);
+  expect((to - from) / 86_400_000).toBe(29);
+});
+
+test("the profile shows the 10 newest logs and the top 5 foods, equal counts by name", async ({
+  page,
+}) => {
+  await signUp(page, "heavy");
+  // Oldest first, as the API answers. Carrot is logged before Banana and both twice, so first-logged
+  // order and name order differ; the newest entry is a photo log whose food has no cached name.
+  const foods: Array<[number, string | null]> = [
+    [3003, "Carrot"],
+    [3001, "Apple"],
+    [3003, "Carrot"],
+    [3002, "Banana"],
+    [3002, "Banana"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3005, "Eggs"],
+    [3004, "Dates"],
+    [3006, null],
+  ];
+  await page.route("**/api/users/me/logs*", (route) =>
+    route.fulfill({
+      json: LogListResponse.parse({
+        from: "2026-11-01",
+        to: "2026-11-30",
+        entries: foods.map(([fdcId, name], i) => {
+          const day = `2026-11-${String(i + 1).padStart(2, "0")}`;
+          return logEntry(`h${i}`, day, "lunch", fdcId, name, 100);
+        }),
+      }),
+    }),
+  );
+  await page.goto("/profile");
+  const recent = page.getByTestId("recent-logs").getByRole("listitem");
+  await expect(recent).toHaveCount(10, { timeout: 30_000 });
+  await expect(recent.first().getByRole("link", { name: "Food 3006" })).toHaveAttribute(
+    "href",
+    "/details/3006",
+  );
+  // The tenth newest is Nov 3; the two oldest (Nov 1 and Nov 2) are left out.
+  await expect(recent.last().getByRole("link", { name: "Nov 3" })).toHaveAttribute(
+    "href",
+    "/log/2026-11-03",
+  );
+
+  const top = page.getByTestId("top-foods").getByRole("link");
+  await expect(top).toHaveText(["Eggs", "Banana", "Carrot", "Apple", "Dates"]);
+});
+
+test("when the logs cannot load, the activity section says so, the rest of the profile works, and Try again recovers", async ({
+  page,
+}) => {
+  await signUp(page, "actfail");
+  // Every load fails until the test says otherwise (a dev-mode double render may load twice).
+  let fail = true;
+  await page.route("**/api/users/me/logs*", (route) =>
+    fail
+      ? route.fulfill({ status: 503, json: { error: "database_unavailable" } })
+      : route.fallback(),
+  );
+  await page.goto("/profile");
+  const error = page.getByTestId("activity-error");
+  await expect(error).toContainText("Your logs could not be loaded.", { timeout: 30_000 });
+  await expect(error).toContainText("The database is not answering right now");
+  await expect(page.getByTestId("body-form")).toBeVisible();
+  fail = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("recent-logs")).toContainText(
+    "No meals logged in the last 30 days",
+    { timeout: 30_000 },
+  );
+  await expect(page.getByTestId("activity-error")).toHaveCount(0);
 });
 
 test("a profile with no logs says so and points to search and the day log", async ({ page }) => {

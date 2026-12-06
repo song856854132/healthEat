@@ -341,7 +341,7 @@ test("details for a member: the form first, the avoided allergen above Log, and 
         localStats: {
           logCount7d: logged ? 4 : 3,
           memberCount7d: 2,
-          publicLoggers: ["dana_rd"],
+          publicLoggers: ["dana_rd", "sam_k"],
           myGrams7d: logged ? 84 : 28,
         },
       }),
@@ -403,12 +403,13 @@ test("details for a member: the form first, the avoided allergen above Log, and 
     "Logged 3 times in the last 7 days by 2 members.",
   );
   await expect(page.getByTestId("local-loggers")).toHaveText(
-    "Members who share their logs: dana_rd.",
+    "Members who share their logs: dana_rd, sam_k.",
   );
   // T47: each name links to that member's public profile.
-  await expect(
-    page.getByTestId("local-loggers").getByRole("link", { name: "dana_rd" }),
-  ).toHaveAttribute("href", "/profile/dana_rd");
+  const loggers = page.getByTestId("local-loggers").getByRole("link");
+  await expect(loggers).toHaveText(["dana_rd", "sam_k"]);
+  await expect(loggers.first()).toHaveAttribute("href", "/profile/dana_rd");
+  await expect(loggers.nth(1)).toHaveAttribute("href", "/profile/sam_k");
   await expect(page.getByTestId("local-mine")).toHaveText("Your last 7 days: 28 g in all.");
 
   // The log call's alert replaces the warning, in the same place, and is announced.

@@ -86,7 +86,7 @@ function Details({ profile }: { profile: Profile }) {
               {curator.bio ? (
                 <>
                   <dt>About</dt>
-                  <dd>{curator.bio}</dd>
+                  <dd className={styles.bio}>{curator.bio}</dd>
                 </>
               ) : null}
               {curator.specialties.length > 0 ? (
