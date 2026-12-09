@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (2026-12-09)
+
+The course-rubric release before the demo: Details at `/details/{id}`, public profiles, your own activity on your profile, the form-field rules, and a Home without the test panel.
+
+- Home no longer shows the developer proxy test panel, and the privacy policy describes the test cookie as it is (T46).
+- Details moves to `/details/{fdcId}`. Old `/food/{fdcId}` links redirect permanently and keep the log date (T47).
+- Public profiles at `/profile/{username}`: anyone can open them. They show roles (never Admin), the join date, a phone only if shared, and Curator details; private fields never. Usernames on Details, in the Home feed and on your own profile link there, and another spelling of a name redirects to its one address (T47).
+- Your profile lists your 10 newest logs and the 5 foods you log most in 30 days, each linking to the food and the day. The Curator and Admin sections link to their pages (T47).
+- Every form field shows an example as its placeholder, and Login and Register show the password only after "Show password" (T48).
+- Docs: a UML class diagram of the data model in `docs/designs/uml.md`, also on the wiki page Design (T47).
+
 ## 0.2.0 (2026-12-02)
 
 The first release with the product in it: accounts, food logging, the weekly summary, the allergen dictionary, and the Curator and Admin pages, in the v2 UI design.
