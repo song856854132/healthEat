@@ -505,6 +505,7 @@ function AllergenForm({
           {creating ? (
             <Field
               name="key"
+              placeholder="e.g. sesame"
               label="Key"
               autoCapitalize="none"
               spellCheck={false}
@@ -516,6 +517,7 @@ function AllergenForm({
           ) : null}
           <Field
             name="displayName"
+            placeholder="e.g. Sesame"
             label="Name"
             value={values.displayName}
             onChange={(e) => set("displayName")(e.target.value)}
@@ -742,6 +744,7 @@ function PhraseList({
             ref={inputRef}
             id={id}
             name={field}
+            placeholder={`Type a ${one}`}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -845,6 +848,7 @@ function DeleteAllergen({
           ) : null}
           <Field
             name="confirm-key"
+            placeholder="The allergen's key"
             label={`Type the key (${allergen.key}) to confirm`}
             autoComplete="off"
             autoCapitalize="none"

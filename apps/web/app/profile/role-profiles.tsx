@@ -162,6 +162,7 @@ function CuratorForm({ initial, username }: { initial: CuratorProfileView; usern
           ) : null}
           <Field
             name="credentials"
+            placeholder="e.g. RD, CDN"
             label="Credentials (optional)"
             value={credentials}
             onChange={(e) => edited(setCredentials)(e.target.value)}
@@ -170,6 +171,7 @@ function CuratorForm({ initial, username }: { initial: CuratorProfileView; usern
           />
           <TextAreaField
             name="bio"
+            placeholder="A few lines about your work"
             label="Bio (optional)"
             rows={4}
             hint="Shown on your public profile."
@@ -179,6 +181,7 @@ function CuratorForm({ initial, username }: { initial: CuratorProfileView; usern
           />
           <Field
             name="specialties"
+            placeholder="e.g. dairy, FODMAP"
             label="Specialties (optional)"
             value={specialties}
             onChange={(e) => edited(setSpecialties)(e.target.value)}
@@ -265,6 +268,7 @@ function AdminForm({ initial, username }: { initial: AdminProfileView; username:
         <fieldset disabled={pending} className={styles.fieldset}>
           <TextAreaField
             name="internalNote"
+            placeholder="Only you can read this"
             label="Private note (optional)"
             rows={3}
             value={note}

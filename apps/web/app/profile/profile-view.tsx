@@ -203,6 +203,7 @@ function EmailForm({ username, email: initial }: { username: string; email: stri
         ) : null}
         <Field
           name="email"
+          placeholder="you@example.com"
           label="Email"
           type="email"
           autoComplete="email"
@@ -374,6 +375,7 @@ function SharingForm({
         </label>
         <Field
           name="phone"
+          placeholder="e.g. 555-0100"
           label="Phone number (optional)"
           type="tel"
           autoComplete="tel"
@@ -473,6 +475,7 @@ function DeleteSection({ username, onDeleted }: { username: string; onDeleted: (
           ) : null}
           <Field
             name="confirm-username"
+            placeholder="Your username"
             autoCorrect="off"
             label={`Type your username (${username}) to confirm`}
             autoComplete="off"

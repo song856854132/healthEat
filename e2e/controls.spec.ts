@@ -66,7 +66,11 @@ test("keyboard focus draws a 2px outline on controls; a mouse press on a button 
   expect(await style(password, "outlineStyle")).toBe("solid");
   expect(await style(password, "outlineWidth")).toBe("2px");
 
-  // A button reached by keyboard gets the ring too.
+  // A button reached by keyboard gets the ring too: Show password (T48), then Log in.
+  await page.keyboard.press("Tab");
+  const show = page.getByRole("button", { name: "Show password" });
+  await expect(show).toBeFocused();
+  expect(await style(show, "outlineStyle")).toBe("solid");
   await page.keyboard.press("Tab");
   const submit = page.getByRole("button", { name: "Log in" });
   await expect(submit).toBeFocused();

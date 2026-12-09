@@ -73,6 +73,7 @@ function Filters({ query }: { query: UsersQuery }) {
         <input
           type="search"
           name="q"
+          placeholder="e.g. dana or dana@"
           value={q}
           autoCapitalize="none"
           spellCheck={false}

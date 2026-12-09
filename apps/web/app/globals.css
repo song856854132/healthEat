@@ -193,6 +193,15 @@ a {
 .field select {
   background: var(--paper);
 }
+/* T48: the Show / Hide password button sits under its field, at its own width. */
+.password-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.password-toggle {
+  align-self: flex-start;
+}
 .field input[aria-invalid="true"],
 .field textarea[aria-invalid="true"],
 .field select[aria-invalid="true"] {

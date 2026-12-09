@@ -8,7 +8,7 @@ import {
   UnmatchedListResponse,
 } from "../packages/shared/src/index";
 import type { AllergenView } from "../packages/shared/src/index";
-import { expectStackedRow, expectTableRow } from "./helpers";
+import { expectPlaceholders, expectStackedRow, expectTableRow } from "./helpers";
 import { CURATOR_PROFILE, DICTIONARY, GLUTEN_ID, MILK_ID, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Curator Home and the dictionary pages, /curate/allergens and
@@ -454,6 +454,7 @@ test("a phrase with punctuation the matcher splits ingredients on is refused, an
   await page.goto("/curate/allergens/new");
   const form = page.getByTestId("allergen-form");
   await page.getByLabel("Key", { exact: true }).fill("vitamin-d", { timeout: 30_000 });
+  await expectPlaceholders(page); // T48
   await page.getByLabel("Name", { exact: true }).fill("Vitamin D");
   // Left in the Add boxes and sent with Save: refused, and the boxes keep the text to fix.
   await page.getByLabel("Add a synonym").fill("vit. d");
@@ -652,6 +653,7 @@ test("Delete is refused while members avoid the allergen, then goes through", as
   await page.getByRole("button", { name: "Delete allergen…" }).click({ timeout: 30_000 });
   const confirm = page.getByRole("button", { name: "Delete Milk permanently" });
   await expect(confirm).toBeDisabled();
+  await expectPlaceholders(page); // T48
   await page.getByLabel(/Type the key/).fill("milk");
   await confirm.click();
   await expect(page.getByTestId("delete-error")).toContainText("3 members avoid this allergen");
@@ -688,6 +690,7 @@ test("the Curator profile on /profile: counters shown, details saved", async ({ 
   await expect(section.getByTestId("curator-counters")).toContainText("3 dictionary edits", {
     timeout: 30_000,
   });
+  await expectPlaceholders(page); // T48
   // T47: the section links to the Curator's own work.
   await expect(section.getByRole("link", { name: "Open the dictionary" })).toHaveAttribute(
     "href",

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { holdsFor, makeAccount } from "./helpers";
+import { expectPlaceholders, holdsFor, makeAccount } from "./helpers";
 
 // Lane B: the /register and /login pages and the signed-in nav, driven through a real browser so
 // the forms, the client-side validation (RegisterInput/LoginInput from @healtheat/shared) and the
@@ -401,3 +401,27 @@ for (const path of ["/login", "/register"] as const) {
     await context.close();
   });
 }
+
+// T48: the rubric's field rules: every field has a placeholder, and a password is never shown unless
+// the visitor asks (a button, so `getByLabel("Password")` still finds only the field).
+test("login and register: every field has a placeholder, and the password shows only when asked", async ({
+  page,
+}) => {
+  for (const path of ["/login", "/register"]) {
+    await page.goto(path);
+    const password = page.getByLabel("Password");
+    await expect(password).toBeVisible({ timeout: 30_000 });
+    await expectPlaceholders(page);
+    await password.fill("a secret value");
+    await expect(password).toHaveAttribute("type", "password");
+    const show = page.getByRole("button", { name: "Show password" });
+    await expect(show).toHaveAttribute("aria-pressed", "false");
+    await show.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("a secret value");
+    const hide = page.getByRole("button", { name: "Hide password" });
+    await expect(hide).toHaveAttribute("aria-pressed", "true");
+    await hide.click();
+    await expect(password).toHaveAttribute("type", "password");
+  }
+});

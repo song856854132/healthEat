@@ -10,7 +10,7 @@ import {
   MemberProfileView,
 } from "../packages/shared/src/index";
 import type { LogEntryView as Entry } from "../packages/shared/src/index";
-import { makeAccount } from "./helpers";
+import { expectPlaceholders, makeAccount } from "./helpers";
 
 // Lane B (T29, proposed in #68): /log/[date], the member's day log. The session is real (each spec
 // registers a throwaway account); the log routes are mocked in most specs so the entries, dates and
@@ -182,6 +182,7 @@ test("a past day lists its entries by meal, with day navigation", async ({ page 
   await expect(page).toHaveURL(new RegExp(`/log/${addDays(day, -1)}$`));
   await expect(page.getByTestId("log-entry")).toHaveText([/Not this day/], { timeout: 30_000 });
 
+  await expectPlaceholders(page); // T48
   await page.getByLabel("Go to date").fill(day);
   await page.getByRole("button", { name: "Go", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/log/${day}$`));
@@ -201,6 +202,7 @@ test("edit an entry's grams and meal, and delete one after confirming", async ({
 
   // A bad amount never reaches the API.
   await page.getByRole("button", { name: "Edit Mock yogurt" }).click();
+  await expectPlaceholders(page); // T48
   await page.getByLabel("Amount (g)").fill("0");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "more than 0" })).toBeVisible();

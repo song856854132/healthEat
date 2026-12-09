@@ -10,7 +10,7 @@ import {
   VisionMealResponse,
 } from "../packages/shared/src/index";
 import type { VisionItem } from "../packages/shared/src/index";
-import { makeAccount } from "./helpers";
+import { expectPlaceholders, makeAccount } from "./helpers";
 
 // T13 web half: Log by photo on /log/[date] (design doc, Photo pipeline). The member session, the
 // profile and the day's log are the real stack; POST /api/vision/meal is ALWAYS mocked (no test may
@@ -310,6 +310,7 @@ test("a photo's items are confirmed against USDA, edited, and logged as photo es
   await items.nth(0).getByRole("radio", { name: "Mock banana chips" }).check();
 
   // A better search for the second item, and the meal for the batch.
+  await expectPlaceholders(page); // T48
   await items.nth(1).getByLabel("Search for").fill("oatmilk barista");
   await items.nth(1).getByRole("button", { name: "Search again" }).click();
   await expect(items.nth(1).getByRole("radio", { name: "Mock oatmilk barista" })).toBeChecked();
