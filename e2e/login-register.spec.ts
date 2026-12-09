@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { holdsFor, makeAccount } from "./helpers";
+import { expectPlaceholders, holdsFor, makeAccount } from "./helpers";
 
 // Lane B: the /register and /login pages and the signed-in nav, driven through a real browser so
 // the forms, the client-side validation (RegisterInput/LoginInput from @healtheat/shared) and the
@@ -401,3 +401,41 @@ for (const path of ["/login", "/register"] as const) {
     await context.close();
   });
 }
+
+// T48: the rubric's field rules: every field has a placeholder, and a password is never shown unless
+// the visitor asks (a button, so `getByLabel("Password")` still finds only the field).
+test("login and register: every field has a placeholder, and the password shows only when asked", async ({
+  page,
+}) => {
+  for (const path of ["/login", "/register"]) {
+    await page.goto(path);
+    const password = page.getByLabel("Password");
+    await expect(password).toBeVisible({ timeout: 30_000 });
+    await expectPlaceholders(page);
+    await password.fill("a secret value");
+    await expect(password).toHaveAttribute("type", "password");
+    // Shown or not, no capitalising, autocorrect or cloud spellcheck on a password.
+    await expect(password).toHaveAttribute("autocapitalize", "none");
+    await expect(password).toHaveAttribute("spellcheck", "false");
+    const show = page.getByRole("button", { name: "Show password" });
+    // The button's words carry the state; aria-pressed besides would say it twice.
+    await expect(show).not.toHaveAttribute("aria-pressed");
+    await show.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("a secret value");
+    const hide = page.getByRole("button", { name: "Hide password" });
+    await hide.click();
+    await expect(password).toHaveAttribute("type", "password");
+  }
+
+  // A shown password is hidden again when its form is sent, so no browser keeps it from a text field.
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(makeAccount("nobody").username);
+  const typed = page.getByLabel("Password");
+  await typed.fill("not the password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(typed).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(typed).toHaveAttribute("type", "password");
+  await expect(page.getByRole("button", { name: "Show password" })).toBeVisible();
+});

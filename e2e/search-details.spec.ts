@@ -11,6 +11,7 @@ import {
 import type { LocalStats } from "../packages/shared/src/index";
 import { randomUUID } from "node:crypto";
 import { mockSession } from "./role-mocks";
+import { expectPlaceholders } from "./helpers";
 
 // Lane B (T24): /search?q=&dataType=&page= and /details/[fdcId] in a real browser. The first spec goes
 // through the real stack to USDA FoodData Central (the rubric requires Search and Details to hit a
@@ -161,6 +162,7 @@ async function mockSearch(page: Page, opts: { cached?: boolean } = {}) {
 test("the query, data type and page live in the URL", async ({ page }) => {
   const seen = await mockSearch(page);
   await page.goto("/search");
+  await expectPlaceholders(page); // T48
   await page.getByRole("searchbox", { name: "Food" }).fill("  aged   cheddar ");
   await page.getByLabel("Data type").selectOption("Branded");
   await page.getByRole("button", { name: "Search" }).click();

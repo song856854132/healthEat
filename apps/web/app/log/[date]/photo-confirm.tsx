@@ -687,6 +687,7 @@ function PhotoItem({
         <label htmlFor={`${id}-q`}>Search for</label>
         <input
           id={`${id}-q`}
+          placeholder="e.g. banana chips"
           value={item.query}
           maxLength={200}
           disabled={disabled}
@@ -734,6 +735,7 @@ function PhotoItem({
         <input
           id={`${id}-g`}
           className={styles.photoGrams}
+          placeholder="e.g. 120"
           inputMode="decimal"
           value={item.grams}
           disabled={disabled}

@@ -199,6 +199,7 @@ function DayNav({ date, today }: { date: string; today?: string }) {
         <input
           id="log-date"
           type="date"
+          placeholder="YYYY-MM-DD"
           value={picked}
           max={today}
           onChange={(e) => setPicked(e.target.value)}
@@ -399,6 +400,7 @@ function EntryRow({
           <input
             id={`entry-grams-${entry.id}`}
             type="number"
+            placeholder="e.g. 150"
             inputMode="decimal"
             min={0.1}
             max={MAX_LOG_GRAMS}

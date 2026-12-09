@@ -246,6 +246,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
         <div className={styles.triple}>
           <Field
             name="birthYear"
+            placeholder="e.g. 1995"
             label="Birth year"
             type="number"
             inputMode="numeric"
@@ -255,6 +256,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
           />
           <Field
             name="heightCm"
+            placeholder="e.g. 165"
             label="Height (cm)"
             type="number"
             inputMode="decimal"
@@ -264,6 +266,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
           />
           <Field
             name="weightKg"
+            placeholder="e.g. 60"
             label="Weight (kg)"
             type="number"
             inputMode="decimal"
@@ -283,6 +286,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
         <div className={styles.pair}>
           <Field
             name="bandLow"
+            placeholder="e.g. 1800"
             label="Your own calorie band: from (kcal)"
             type="number"
             inputMode="numeric"
@@ -292,6 +296,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
           />
           <Field
             name="bandHigh"
+            placeholder="e.g. 2200"
             label="Your own calorie band: to (kcal)"
             type="number"
             inputMode="numeric"
@@ -306,6 +311,7 @@ function BodyForm({ username, initial }: { username: string; initial: MemberProf
         </p>
         <Field
           name="timezone"
+          placeholder="e.g. America/New_York"
           label="Time zone"
           list="timezone-options"
           autoCapitalize="none"

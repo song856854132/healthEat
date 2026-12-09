@@ -432,6 +432,7 @@ function Delete({
               ) : null}
               <Field
                 name="confirm-username"
+                placeholder="The account's username"
                 label={`Type the username (${username}) to confirm`}
                 autoComplete="off"
                 autoCapitalize="none"

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { LoginInput } from "@healtheat/shared";
 import { Field } from "../field";
+import { PasswordField } from "../password-field";
 import { firstPerField } from "../lib/form";
 import { FormAlert, useAuthForm } from "../use-auth-form";
 import type { Validate } from "../use-auth-form";
@@ -39,6 +40,7 @@ export default function LoginPage() {
         <FormAlert message={errors.form} />
         <Field
           name="username"
+          placeholder="Your username"
           label="Username"
           autoComplete="username"
           autoCapitalize="none"
@@ -46,10 +48,10 @@ export default function LoginPage() {
           required
           error={errors.fields.username}
         />
-        <Field
+        <PasswordField
           name="password"
           label="Password"
-          type="password"
+          placeholder="Your password"
           autoComplete="current-password"
           required
           error={errors.fields.password}

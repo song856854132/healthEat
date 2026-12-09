@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * A fresh throwaway account with a random password. The specs do not delete it (only
@@ -71,4 +71,25 @@ export async function expectTableRow(row: Locator): Promise<void> {
   const head = row.locator("xpath=ancestor::table[1]").locator("thead");
   await expect(head).toHaveCSS("clip-path", "none");
   expect((await head.boundingBox())!.width).toBeGreaterThan(300);
+}
+
+/**
+ * T48: every visible text-like form field on the page has a placeholder (the course rubric: "All form
+ * elements must have placeholders"). Checkboxes, radios, file pickers and selects show none.
+ */
+export async function expectPlaceholders(page: Page) {
+  const missing = await page
+    .locator(
+      "input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=submit]):not([type=button]), textarea",
+    )
+    .evaluateAll((els) =>
+      els
+        .filter(
+          (el) =>
+            el.checkVisibility({ checkVisibilityCSS: true }) &&
+            !(el as HTMLInputElement).placeholder.trim(),
+        )
+        .map((el) => el.id || el.getAttribute("name") || el.outerHTML.slice(0, 60)),
+    );
+  expect(missing, "visible form fields without a placeholder").toEqual([]);
 }

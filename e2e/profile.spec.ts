@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { LogListResponse } from "../packages/shared/src/index";
-import { makeAccount } from "./helpers";
+import { expectPlaceholders, makeAccount } from "./helpers";
 
 // Lane B (T12): /profile, the own-profile page (design doc, Pages table; R3-11, R3-14). Sharing
 // choices and the phone number are saved through PUT /api/users/me/profiles/member, and Delete
@@ -239,6 +239,9 @@ test("Delete account asks for the username, deletes, and the account cannot log 
   await page.getByRole("button", { name: "Delete account…" }).click();
   const confirm = page.getByRole("button", { name: "Delete my account permanently" });
   await expect(confirm).toBeEnabled();
+  // T48: every field on the member's profile, the delete confirmation included, has a placeholder.
+  await profileLoaded(page);
+  await expectPlaceholders(page);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toHaveCount(0);
 

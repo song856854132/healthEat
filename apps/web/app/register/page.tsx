@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PASSWORD_MIN_LENGTH, RegisterInput } from "@healtheat/shared";
 import { Field } from "../field";
+import { PasswordField } from "../password-field";
 import { FALLBACK_TIME_ZONE, browserTimeZone, firstPerField, knownTimeZones } from "../lib/form";
 import { FormAlert, useAuthForm } from "../use-auth-form";
 import type { Validate } from "../use-auth-form";
@@ -114,6 +115,7 @@ export default function RegisterPage() {
         <FormAlert message={errors.form} />
         <Field
           name="username"
+          placeholder="e.g. jane_doe"
           label="Username"
           autoComplete="username"
           autoCapitalize="none"
@@ -124,16 +126,17 @@ export default function RegisterPage() {
         />
         <Field
           name="email"
+          placeholder="you@example.com"
           label="Email"
           type="email"
           autoComplete="email"
           required
           error={errors.fields.email}
         />
-        <Field
+        <PasswordField
           name="password"
           label="Password"
-          type="password"
+          placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
           autoComplete="new-password"
           required
           error={errors.fields.password}
@@ -141,6 +144,7 @@ export default function RegisterPage() {
         />
         <Field
           name="timezone"
+          placeholder="e.g. America/New_York"
           label="Time zone"
           list={zones.length ? "timezone-options" : undefined}
           value={zone}

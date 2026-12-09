@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { AdminUserDetail, AdminUserListResponse } from "../packages/shared/src/index";
 import type { AdminUserView, Role } from "../packages/shared/src/index";
 import { AdminProfileView } from "../packages/shared/src/index";
-import { expectStackedRow, expectTableRow } from "./helpers";
+import { expectPlaceholders, expectStackedRow, expectTableRow } from "./helpers";
 import { ADMIN_PROFILE, mockSession } from "./role-mocks";
 
 // Lane B (T21 web half): Admin Home and the account pages, /admin/users and /admin/users/[username]
@@ -197,6 +197,7 @@ test("Users: filters and the page live in the URL, and the API gets them", async
   await expect(page.getByTestId("users-results")).toContainText("45 accounts", {
     timeout: 30_000,
   });
+  await expectPlaceholders(page); // T48
   await expect(page.getByTestId("users-page")).toHaveText("Page 1 of 3");
   await page.getByRole("link", { name: "Next →" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?page=2$/);
@@ -299,6 +300,7 @@ test("delete an account after typing its username; an unknown account says so", 
   await page.getByRole("button", { name: "Delete account…" }).click({ timeout: 30_000 });
   const confirm = page.getByRole("button", { name: "Delete dana_rd permanently" });
   await expect(confirm).toBeDisabled();
+  await expectPlaceholders(page); // T48
   await page.getByLabel(/Type the username/).fill("DANA_RD");
   await confirm.click();
   await expect(page.getByTestId("user-deleted")).toContainText("dana_rd");
@@ -422,6 +424,7 @@ test("the Admin profile on /profile: counters shown, the note saved, never to an
     "/admin/users",
   );
   const note = section.getByLabel("Private note (optional)");
+  await expectPlaceholders(page); // T48
   await note.fill("  Rotate the bootstrap Admin in December ");
   await section.getByRole("button", { name: "Save" }).click();
   await expect(section.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
