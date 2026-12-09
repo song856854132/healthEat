@@ -86,7 +86,7 @@ export async function expectPlaceholders(page: Page) {
       els
         .filter(
           (el) =>
-            (el as HTMLElement).offsetParent !== null &&
+            el.checkVisibility({ checkVisibilityCSS: true }) &&
             !(el as HTMLInputElement).placeholder.trim(),
         )
         .map((el) => el.id || el.getAttribute("name") || el.outerHTML.slice(0, 60)),

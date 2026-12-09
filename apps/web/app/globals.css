@@ -202,6 +202,13 @@ a {
 .password-toggle {
   align-self: flex-start;
 }
+/* T48: placeholders are examples, a step lighter than typed text but readable: --ink at 65% is
+   5.2:1 on the light paper and 7:1 on the dark one (WCAG 1.4.3 asks 4.5:1). */
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink);
+  opacity: 0.65;
+}
 .field input[aria-invalid="true"],
 .field textarea[aria-invalid="true"],
 .field select[aria-invalid="true"] {

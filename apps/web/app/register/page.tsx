@@ -136,7 +136,7 @@ export default function RegisterPage() {
         <PasswordField
           name="password"
           label="Password"
-          placeholder="At least 10 characters"
+          placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
           autoComplete="new-password"
           required
           error={errors.fields.password}

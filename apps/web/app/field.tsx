@@ -9,9 +9,14 @@ type FieldProps = {
   alert?: boolean;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "id">;
 
+/** The id of a field's input; its hint and error ids add "-hint" and "-error". */
+export function fieldId(name: string): string {
+  return `field-${name}`;
+}
+
 /** Labelled input with its error and hint wired up through aria-describedby. */
 export function Field({ name, label, error, hint, alert, ...input }: FieldProps) {
-  const id = `field-${name}`;
+  const id = fieldId(name);
   // Only ids that are rendered: the hint is hidden while an error shows.
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
@@ -70,7 +75,7 @@ export function TextAreaField({
   hint,
   ...textarea
 }: DescribedProps & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "name" | "id">) {
-  const id = `field-${name}`;
+  const id = fieldId(name);
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -97,7 +102,7 @@ export function SelectField({
 }: DescribedProps & {
   options: readonly { value: string; label: string }[];
 } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "name" | "id">) {
-  const id = `field-${name}`;
+  const id = fieldId(name);
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>

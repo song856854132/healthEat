@@ -414,14 +414,28 @@ test("login and register: every field has a placeholder, and the password shows 
     await expectPlaceholders(page);
     await password.fill("a secret value");
     await expect(password).toHaveAttribute("type", "password");
+    // Shown or not, no capitalising, autocorrect or cloud spellcheck on a password.
+    await expect(password).toHaveAttribute("autocapitalize", "none");
+    await expect(password).toHaveAttribute("spellcheck", "false");
     const show = page.getByRole("button", { name: "Show password" });
-    await expect(show).toHaveAttribute("aria-pressed", "false");
+    // The button's words carry the state; aria-pressed besides would say it twice.
+    await expect(show).not.toHaveAttribute("aria-pressed");
     await show.click();
     await expect(password).toHaveAttribute("type", "text");
     await expect(password).toHaveValue("a secret value");
     const hide = page.getByRole("button", { name: "Hide password" });
-    await expect(hide).toHaveAttribute("aria-pressed", "true");
     await hide.click();
     await expect(password).toHaveAttribute("type", "password");
   }
+
+  // A shown password is hidden again when its form is sent, so no browser keeps it from a text field.
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(makeAccount("nobody").username);
+  const typed = page.getByLabel("Password");
+  await typed.fill("not the password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(typed).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(typed).toHaveAttribute("type", "password");
+  await expect(page.getByRole("button", { name: "Show password" })).toBeVisible();
 });
