@@ -1555,6 +1555,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Not in this task: diagrams for profile editing, the day log's edit and delete, account deletion and the Close the gap suggestions; no code changes
   - Files: docs/designs/uml.md, README.md, docs/designs/healtheat-nutrient-coach.md
   - Verify: every constant and status code in the diagrams checked against `main` (1 h search freshness, 24 h search cache, 30-day food refresh, 10 logins per 15 min, bcrypt cost 12, 300 app and 20 member photos a day, 700,000-byte photos, 5-minute public feed, re-match batches of 500 within 60 s); every Mermaid block (the class diagram and the nine sequence diagrams) parsed and rendered with mermaid 11 in headless Chromium, each image checked for clipped labels
+  - Review fixes (2026-12-09): diagram 1 shows each route taking only its part of the middleware chain (health skips the database; search, the allergen list and the public Home skip the session) and the three database 503 codes (`database_unconfigured`, `database_misconfigured`, `database_unavailable`); diagram 9 says the server compares roles with its own read in the same request, while the check against what the Admin saw is the page's re-read just before saving, and uses a placeholder username instead of a live account
 
 
 _No new tasks from Performance beyond T9 and T10. T21 and T22 added by the D18 scope revision. T25 to T28 added by the 2026-11-18 eng review (T23, T24, T29, T30, T31, T32, T33, T34 and T35 are lane B tasks; their entries above were added by their PRs)._

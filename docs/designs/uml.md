@@ -154,12 +154,15 @@ cast is the same in each:
 
 Solid arrows are calls and dashed arrows are answers. Diagram 1 draws the Next.js rewrite and the
 Express middleware once. Diagrams 2 to 9 draw the browser talking to the API directly, but every one of
-those calls takes the diagram 1 path. The `Code:` line under each diagram names the files to open.
+those calls goes through the rewrite and the part of the diagram 1 chain its route uses. The `Code:` line
+under each diagram names the files to open.
 
 ### 1. Every API request
 
-Every browser call goes to the same origin, through the Next.js rewrite and the same Express middleware
-chain. Session-backed routes and member, Curator or Admin routes add the steps in the `opt` box.
+Every browser call goes to the same origin and through the Next.js rewrite into Express. Each route then
+takes only its part of the chain, shown by the `opt` boxes. The health routes skip the database.
+Search, the allergen list and the public Home skip the session, so a signed-in visitor's rolling session
+is not rewritten on every search. Member, Curator and Admin routes add the sign-in and role checks.
 
 ```mermaid
 sequenceDiagram
@@ -173,11 +176,17 @@ sequenceDiagram
   N->>A: rewrite /api/:path* to API_ORIGIN/api/:path*
   A->>A: express.json (bad JSON 400, over 1 MB 413), cookieParser
   A->>A: secretsGuard: placeholder SESSION_SECRET on a deployment answers 503 secret_unconfigured
-  A->>D: requireDb: connectDb, one cached connection per instance
-  alt database down or unconfigured
-    A-->>B: 503 database_unavailable (through the proxy)
+  opt every route except the health routes (requireDb)
+    A->>D: connectDb, one cached connection per instance
+    alt MONGODB_URI or MONGODB_DB missing or invalid
+      A-->>B: 503 database_unconfigured or database_misconfigured (through the proxy)
+    else no answer within 5 s
+      A-->>B: 503 database_unavailable (through the proxy)
+    end
   end
-  A->>D: sessionMiddleware: read the sessions document named by he_sid
+  opt session routes: auth, users, admin, curate, logs, vision, GET /api/foods/:fdcId, allergen writes
+    A->>D: sessionMiddleware: read the sessions document named by he_sid
+  end
   opt route needs a signed-in account (requireAuth, requireRole)
     A->>A: requireSession: no userId in the session answers 401 unauthenticated
     A->>D: loadUser: User.findById
@@ -527,8 +536,10 @@ Code: `apps/web/app/curate/allergens/allergen-editor.tsx`, `apps/web/app/curate/
 
 ### 9. An Admin grants a role
 
-The role write only succeeds if the user's roles are still the ones the Admin saw, so two Admins cannot
-overwrite each other. The granted user's next request picks up the new role.
+The page re-reads the account just before saving and stops if its roles changed since the page loaded.
+The page sends the whole new role set, and the server writes it only if the roles are still the ones it
+read in the same request, else 409 `roles_changed`. A change another Admin makes between the page's re-read and the
+write is not caught. The granted user's next request picks up the new role.
 
 ```mermaid
 sequenceDiagram
@@ -538,22 +549,22 @@ sequenceDiagram
   participant A as Express API
   participant D as MongoDB Atlas
 
-  Ad->>B: opens /admin/users/demo_curator, presses Grant Curator
+  Ad->>B: opens /admin/users/some_user, presses Grant Curator
   B->>A: GET /api/auth/me
-  B->>A: GET /api/admin/users/demo_curator
+  B->>A: GET /api/admin/users/some_user
   B->>B: stop if the account or its roles changed since the page loaded
-  B->>A: PUT /api/admin/users/demo_curator/roles (member, curator)
+  B->>A: PUT /api/admin/users/some_user/roles (the whole new set: member, curator)
   A->>A: requireAuth, requireRole admin (403), RoleUpdateInput.parse
   A->>D: User.findOne by username, 404 if missing
   A->>A: removing your own admin answers 409 cannot_revoke_own_admin
   A->>A: removing the last usable admin answers 409 last_admin
-  A->>D: User.updateOne only if roles still equal the old ones, else 409 roles_changed
+  A->>D: User.updateOne only if roles still equal the ones read above, else 409 roles_changed
   A->>D: CuratorProfile upsert for the new role
   A->>D: the acting Admin's AdminProfile adds to grantsCount, sets lastAuditAt
   A->>D: userDetail: which profiles exist
   A-->>B: 200 AdminUserDetail
   B-->>Ad: Curator granted
-  Note over A,D: the curator's next request reads<br/>the new roles in loadUser
+  Note over A,D: the user's next request reads<br/>the new roles in loadUser
 ```
 
 Code: `apps/web/app/admin/users/[username]/user-detail.tsx`, `apps/web/app/lib/admin.ts`,
