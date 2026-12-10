@@ -176,7 +176,7 @@ sequenceDiagram
   B->>N: apiFetch /api/... (same origin, cookies he_sid and he_privacy_ack)
   N->>A: rewrite /api/:path* to API_ORIGIN/api/:path*
   A->>A: express.json (bad JSON 400, over 1 MB 413), cookieParser
-  A->>A: secretsGuard: placeholder SESSION_SECRET on a deployment answers 503 secret_unconfigured
+  A->>A: secretsGuard: placeholder SESSION_SECRET on a deployment answers 503 secret_unconfigured (the /api/health routes pass)
   opt every route except GET /api/health and the spike routes (requireDb)
     A->>D: connectDb, one cached connection per instance
     alt connection ready
@@ -247,7 +247,7 @@ sequenceDiagram
   B->>B: AuthProvider keeps the account, router.replace to Home
   Note over B,A: on every page load and<br/>whenever the tab regains focus
   B->>A: GET /api/auth/me (requireAuth)
-  A-->>B: 200 MeResponse, or 401 and the page treats the visitor as signed out
+  A-->>B: 200 MeResponse, or 401 (no session) or 403 (suspended or deleting): the page treats the visitor as signed out
   opt Log out
     B->>A: POST /api/auth/logout
     A->>D: delete the sessions document
@@ -281,6 +281,9 @@ sequenceDiagram
   alt stored under 1 h ago
     D-->>A: cached page
   else missing or older
+    opt no USDA_API_KEY on a deployment
+      A-->>B: 503 usda_unconfigured (no stored-page fallback)
+    end
     A->>U: GET /foods/search (key USDA_API_KEY, 8 s timeout)
     alt USDA answers
       U-->>A: foods
@@ -328,6 +331,9 @@ sequenceDiagram
     alt stored under 30 days ago
       A->>D: FoodAllergen.find by fdcId, then Allergen.find
     else missing or older
+      opt no USDA_API_KEY on a deployment
+        A-->>B: 503 usda_unconfigured (no stored-copy fallback)
+      end
       A->>U: GET /food/2001
       U-->>A: food with ingredients and nutrients
       A->>D: Food upsert, fetchedAt now
