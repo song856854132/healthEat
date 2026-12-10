@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Docs: `docs/designs/uml.md` adds nine UML sequence diagrams of how the basic functions work (signing in, search, Details, logging, Home, the photo log, Curator and Admin edits), also on the wiki page Design (T49).
+
 ## 0.2.1 (2026-12-09)
 
 The course-rubric release before the demo: Details at `/details/{id}`, public profiles, your own activity on your profile, the form-field rules, and a Home without the test panel.
