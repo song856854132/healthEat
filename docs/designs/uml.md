@@ -160,7 +160,8 @@ under each diagram names the files to open.
 ### 1. Every API request
 
 Every browser call goes to the same origin and through the Next.js rewrite into Express. Each route then
-takes only its part of the chain, shown by the `opt` boxes. The health routes skip the database.
+takes only its part of the chain, shown by the `opt` boxes. `GET /api/health` and the spike test routes
+skip the database, while `GET /api/health/db` uses it on purpose to prove the connection.
 Search, the allergen list and the public Home skip the session, so a signed-in visitor's rolling session
 is not rewritten on every search. Member, Curator and Admin routes add the sign-in and role checks.
 
@@ -176,9 +177,11 @@ sequenceDiagram
   N->>A: rewrite /api/:path* to API_ORIGIN/api/:path*
   A->>A: express.json (bad JSON 400, over 1 MB 413), cookieParser
   A->>A: secretsGuard: placeholder SESSION_SECRET on a deployment answers 503 secret_unconfigured
-  opt every route except the health routes (requireDb)
+  opt every route except GET /api/health and the spike routes (requireDb)
     A->>D: connectDb, one cached connection per instance
-    alt MONGODB_URI or MONGODB_DB missing or invalid
+    alt connection ready
+      D-->>A: connected, the request goes on
+    else MONGODB_URI or MONGODB_DB missing or invalid
       A-->>B: 503 database_unconfigured or database_misconfigured (through the proxy)
     else no answer within 5 s
       A-->>B: 503 database_unavailable (through the proxy)
@@ -235,7 +238,8 @@ sequenceDiagram
     A->>D: User.findOne with passwordHash
     A->>A: bcrypt.compare, wrong or unknown answers 401 invalid_credentials
     A->>D: LoginAttempt delete (a success resets the counter)
-    A->>A: suspended or deleting answers 403
+    A->>A: suspended answers 403
+    A->>D: deletion pending: finish the account deletion, then 403 (called off for the last usable admin)
     A->>D: a name in ADMIN_USERNAMES gets admin in roles and an AdminProfile
   end
   A->>D: regenerate the session, save userId in sessions (14 days, rolling)
@@ -280,8 +284,10 @@ sequenceDiagram
     A->>U: GET /foods/search (key USDA_API_KEY, 8 s timeout)
     alt USDA answers
       U-->>A: foods
-      A->>A: keep id, description, brand, ingredients and 6 headline nutrients
+      A->>A: keep id, description, brand, ingredients, kcal, protein, fat and carbs
       A->>D: SearchCache upsert (deleted after 24 h)
+    else USDA answers 400 or 404
+      A->>A: an empty page of results
     else USDA down or over quota, a copy is stored
       A->>A: serve the stored page with cached true
     else USDA down, nothing stored
@@ -334,13 +340,12 @@ sequenceDiagram
     A->>D: localStatsFor: LogEntry aggregate over the last 7 days
     A->>D: signed-in viewers only: MemberProfile with publicLogs, then User names
     A-->>B: FoodDetailsResponse with allergens and localStats
-  end
-  opt the viewer is a member
+  and a member's settings, as soon as /me answers
     B->>A: GET /api/users/me/allergens
     A->>D: UserAllergen.find by userId, Allergen.find
     A-->>B: avoid and track settings
-    B->>B: the food's allergens that the member avoids
   end
+  B->>B: for a member, the food's allergens that the member avoids
   B-->>V: nutrients, allergens, On healthEat counts, Contains X which you avoid
 ```
 
@@ -361,7 +366,8 @@ sequenceDiagram
   participant D as MongoDB Atlas
 
   M->>B: enters grams and meal, presses Log
-  B->>B: grams at least 0.1, new requestId, LogEntryCreateInput.safeParse
+  B->>B: grams at least 0.1, LogEntryCreateInput.safeParse
+  B->>B: reuse the requestId of an unanswered try, else make a new one
   B->>A: POST /api/users/me/logs (fdcId, date, meal, grams, requestId)
   alt no session
     A-->>B: 401 unauthenticated
@@ -411,9 +417,11 @@ sequenceDiagram
       D-->>A: snapshot
     else older
       A->>D: claim the rebuild (updateOne on the old builtAt)
-      A->>D: LogEntry aggregate for the week, Food, FoodAllergen, Allergen, opted-in profiles, User
+      A->>D: LogEntry aggregate for the week, Food, FoodAllergen, Allergen, opted-in members and listed curators, User
       A->>D: save the snapshot (other requests serve the old one meanwhile)
     end
+    A->>D: every request: re-read User, MemberProfile and CuratorProfile for the listed names
+    A->>A: drop anyone who opted out, left the listing or was suspended since
     A-->>B: most logged foods, common allergens, listed members
   else Member
     B->>A: GET /api/users/me/summary (requireAuth, member)
@@ -539,7 +547,7 @@ Code: `apps/web/app/curate/allergens/allergen-editor.tsx`, `apps/web/app/curate/
 The page re-reads the account just before saving and stops if its roles changed since the page loaded.
 The page sends the whole new role set, and the server writes it only if the roles are still the ones it
 read in the same request, else 409 `roles_changed`. A change another Admin makes between the page's re-read and the
-write is not caught. The granted user's next request picks up the new role.
+server's own read in the PUT request is not caught. The granted user's next request picks up the new role.
 
 ```mermaid
 sequenceDiagram
