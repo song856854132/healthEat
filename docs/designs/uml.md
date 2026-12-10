@@ -238,8 +238,8 @@ sequenceDiagram
     A->>D: User.findOne with passwordHash
     A->>A: bcrypt.compare, wrong or unknown answers 401 invalid_credentials
     A->>D: LoginAttempt delete (a success resets the counter)
-    A->>A: suspended answers 403
     A->>D: deletion pending: finish the account deletion, then 403 (called off for the last usable admin)
+    A->>A: suspended answers 403
     A->>D: a name in ADMIN_USERNAMES gets admin in roles and an AdminProfile
   end
   A->>D: regenerate the session, save userId in sessions (14 days, rolling)
